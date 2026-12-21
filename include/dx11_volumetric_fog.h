@@ -28,5 +28,10 @@ namespace BZROpenShim
                                  uint32_t fullHeight,
                                  uint64_t frameToken,
                                  VolumetricFogCompositeBinding& outBinding);
+    // The froxel volume and froxelParams of the last Render that produced one.
+    // Read before this frame's composite it is the previous frame's volume:
+    // the soft-particle sprite shader uses it to fog sprites at their own
+    // depth (#1707). False when the last Render produced none.
+    bool Dx11VolumetricFogLastFroxels(ID3D11ShaderResourceView*& froxelSrv, float froxelParams[4]);
     void ShutdownDx11VolumetricFog();
 }

@@ -30,9 +30,19 @@ param(
     [int]$RunSeconds = 600,
     # Campaign Reimagined mission (e.g. bd01cr): copied into the mod's crsetup
     # slot with -ProbeLua as crsetup.lua; -Mission/-MissionDir are then ignored.
-    [string]$CRMission = ''
+    [string]$CRMission = '',
+    # Allow an existing campaignReimagined_debug.cfg (CR #802); default refuses.
+    [switch]$AllowDebugCfg
 )
 $ErrorActionPreference = 'Stop'
+if (-not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
+    $strayDebugCfg = Join-Path $GameRoot 'campaignReimagined_debug.cfg'
+    if (Test-Path -LiteralPath $strayDebugCfg) {
+        $preview = ''
+        try { $preview = (Get-Content -LiteralPath $strayDebugCfg -Raw -ErrorAction SilentlyContinue).Trim() } catch { }
+        throw "Refusing to start: stray debug-start config found at '$strayDebugCfg' ($preview). Delete it first, or pass -AllowDebugCfg."
+    }
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $SourceRoot) { $SourceRoot = $repoRoot }
 $out = Join-Path $env:TEMP ("bzr-capture-{0}-{1}-{2}" -f $Mission, $Tag, (Get-Date -Format 'yyyyMMdd_HHmmss'))
@@ -138,7 +148,7 @@ try {
     $env:OPENSHIM_FRAME_CAPTURE_SIZE = $CaptureSize
     Get-ChildItem -LiteralPath (Join-Path $GameRoot 'logs') -Filter 'openshim_frame_*.png' -ErrorAction SilentlyContinue | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $bak $_.Name) -Force }
     $t0 = Get-Date
-    $p = Start-BZRGameProcess -FilePath $gameExe -ArgumentList "$launchStem.bzn /nointro /renderer:dx11" -WorkingDirectory $GameRoot -PassThru
+    $p = Start-BZRGameProcess -FilePath $gameExe -ArgumentList "$launchStem.bzn /nointro /renderer:dx11" -WorkingDirectory $GameRoot -PassThru -AllowDebugCfg:$AllowDebugCfg
     $gamePid = $p.Id
     Write-Host "[capture] launched pid $gamePid"
     $deadline = $t0.AddSeconds($RunSeconds)

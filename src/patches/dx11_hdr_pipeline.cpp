@@ -339,6 +339,9 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
 
 // Heat mask (half res): warm light the sprites added since the snapshot.
 // inputTex = scene after sprites, bloomTex = scene before sprites.
+)"
+        // Split: MSVC caps a single string literal at 16 KB.
+        R"(
 float4 PSHeatMask(VSOut i) : SV_Target
 {
     float3 d = max(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb - bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb, 0.0);
@@ -478,6 +481,33 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
         }
         else
         {
+            // An anti-aliased silhouette pixel can resolve to sky depth while its
+            // colour still holds unfogged terrain (#1706: 1px dark outline on
+            // ridges). Fog it like its nearest geometry neighbour instead.
+            float edgeW = 0.0;
+            uint depthW, depthH;
+            volDepthTex.GetDimensions(depthW, depthH);
+            [unroll]
+            for (int k = 0; k < 4; ++k)
+            {
+                int2 o = (k == 0) ? int2(1, 0) : (k == 1) ? int2(-1, 0) : (k == 2) ? int2(0, 1) : int2(0, -1);
+                float dn = volDepthTex.Load(int3(clamp(int2(i.pos.xy) + o, int2(0, 0), int2(depthW, depthH) - 1), 0));
+                if (abs(dn - volProjParams.w) > 1.0e-7)
+                {
+                    float wn = volProjParams.z * (volProjParams.y / (dn * volProjParams.z - volProjParams.x));
+                    edgeW = max(edgeW, wn);
+                }
+            }
+            if (edgeW > 0.0)
+            {
+                float edgeSlice = saturate(log2(max(edgeW, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
+                float4 edgeSample = volFroxelTex.SampleLevel(linearClamp, float3(i.uv, edgeSlice), 0);
+                volSample = edgeSample;
+                volScatter = max(edgeSample.rgb, 0.0);
+                hdr = hdr * saturate(edgeSample.a) + volScatter * volFroxelParams.w;
+            }
+            else
+            {
             // Skybox already represents the distant sky; add only subtle horizon shaft glow.
             float3 skyHdr = hdr + volScatter * (0.14 * volFroxelParams.w);
             if (hazeParams.z > 0.0)
@@ -488,6 +518,7 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
                 skyHdr = lerp(skyHdr, farFog, SkyHazeWeight(i.uv));
             }
             hdr = skyHdr;
+            }
         }
     }
     else if (hazeParams.z > 0.0 || cullParams.z > 0.0)
@@ -2488,6 +2519,201 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             LogShimA(LogLevel::Info, kComponent,
                 "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f autoExp=%d taa=%d sun=%d lightShafts=%d heatHaze=%d); waits for DX11 Enhanced",
                 bloom, exposure, autoExp ? 1 : 0, taa ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0, heat ? 1 : 0);
+        }
+    }
+
+    namespace
+    {
+        // Issue #1697: the sniper scope screen samples SniperTex (sRGB, filled
+        // by its own camera outside the HDR pass) through the stock unlit
+        // simple_one_texF, so the HDR composite encoded it a second time and
+        // the picture came out pale. Rebind those passes to an HDR-aware twin
+        // that decodes to linear while t30 carries the HDR flag and is a plain
+        // passthrough otherwise (so it never needs undoing).
+        namespace ScopeHdrDecode
+        {
+            struct Shared { void* rep = nullptr; void* info = nullptr; };
+            static_assert(sizeof(Shared) == 8, "released Ogre SharedPtr ABI");
+            using GetManager = void*(__cdecl*)();
+            using GetMaterial = Shared*(__thiscall*)(void*, Shared*, const std::string&, const std::string&);
+            using GetCount = unsigned short(__thiscall*)(const void*);
+            using GetIndexed = void*(__thiscall*)(void*, unsigned short);
+            using GetName = const std::string&(__thiscall*)(const void*);
+            using SetProgram = void(__thiscall*)(void*, const std::string&, bool);
+            using Exists = bool(__thiscall*)(void*, const std::string&);
+            using InfoDtor = void(__thiscall*)(void*, unsigned);
+            using Free = void(__cdecl*)(void*);
+
+            constexpr char kProgram[] = "OSE_HdrDecode_SimpleOneTex_fragment";
+            // Material, and the stock fragment program it must still carry.
+            constexpr const char* kTargets[][2] = {
+                { "scope", "simple_one_texF" },
+            };
+
+            struct Api
+            {
+                GetManager materialManager = nullptr, programManager = nullptr;
+                GetMaterial getByName = nullptr;
+                Exists exists = nullptr;
+                GetCount numTechniques = nullptr, numPasses = nullptr;
+                GetIndexed technique = nullptr, pass = nullptr;
+                GetName fragment = nullptr;
+                SetProgram setFragment = nullptr;
+                Free free = nullptr;
+            } g_api;
+            enum class State { Unbound, Ready, Unavailable } g_state = State::Unbound;
+
+            template<class T> T Export(const char* name) { return reinterpret_cast<T>(OgreRuntime::ResolveExport(name)); }
+
+            bool Bind()
+            {
+                if (g_state != State::Unbound)
+                    return g_state == State::Ready;
+                if (!OgreRuntime::IsLoaded())
+                    return false;
+                g_state = State::Unavailable;
+                g_api.materialManager = Export<GetManager>("?getSingletonPtr@MaterialManager@Ogre@@SAPAV12@XZ");
+                g_api.programManager = Export<GetManager>("?getSingletonPtr@HighLevelGpuProgramManager@Ogre@@SAPAV12@XZ");
+                g_api.getByName = Export<GetMaterial>("?getByName@MaterialManager@Ogre@@QAE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
+                g_api.exists = Export<Exists>("?resourceExists@ResourceManager@Ogre@@UAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                g_api.numTechniques = Export<GetCount>("?getNumTechniques@Material@Ogre@@QBEGXZ");
+                g_api.numPasses = Export<GetCount>("?getNumPasses@Technique@Ogre@@QBEGXZ");
+                g_api.technique = Export<GetIndexed>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
+                g_api.pass = Export<GetIndexed>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
+                g_api.fragment = Export<GetName>("?getFragmentProgramName@Pass@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+                g_api.setFragment = Export<SetProgram>("?setFragmentProgram@Pass@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
+                g_api.free = Export<Free>("?deallocateBytes@StdAllocPolicy@Ogre@@SAXPAX@Z");
+                if (!g_api.materialManager || !g_api.programManager || !g_api.getByName || !g_api.exists ||
+                    !g_api.numTechniques || !g_api.numPasses || !g_api.technique || !g_api.pass ||
+                    !g_api.fragment || !g_api.setFragment || !g_api.free)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: Ogre API unavailable; scope stays stock");
+                    return false;
+                }
+                g_state = State::Ready;
+                return true;
+            }
+
+            // Same release as menu_theme.cpp: use count at SharedPtrInfo+0x14.
+            void Release(Shared& p)
+            {
+                if (p.rep && p.info)
+                {
+                    volatile LONG* count = reinterpret_cast<volatile LONG*>(static_cast<uint8_t*>(p.info) + 0x14);
+                    if (InterlockedDecrement(count) == 0)
+                    {
+                        reinterpret_cast<InfoDtor>((*static_cast<void***>(p.info))[0])(p.info, 0);
+                        g_api.free(p.info);
+                    }
+                }
+                p = {};
+            }
+
+            // Returns passes rebound. Material::getByName finds declared
+            // materials whether or not they are loaded; a missing one is null.
+            int Apply(const char* materialName, const char* stockFragment)
+            {
+                static const std::string group("Autodetect");
+                int rebound = 0;
+                Shared material;
+                try
+                {
+                    void* manager = g_api.materialManager();
+                    if (manager)
+                        g_api.getByName(manager, &material, std::string(materialName), group);
+                    if (material.rep)
+                    {
+                        const unsigned short techniques = g_api.numTechniques(material.rep);
+                        for (unsigned short t = 0; t < techniques && t < 8; ++t)
+                        {
+                            void* technique = g_api.technique(material.rep, t);
+                            const unsigned short passes = technique ? g_api.numPasses(technique) : 0;
+                            for (unsigned short p = 0; p < passes && p < 8; ++p)
+                            {
+                                void* pass = g_api.pass(technique, p);
+                                if (pass && g_api.fragment(pass) == stockFragment)
+                                {
+                                    g_api.setFragment(pass, kProgram, true);
+                                    ++rebound;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (...)
+                {
+                    rebound = -1;
+                }
+                Release(material);
+                return rebound;
+            }
+
+            bool ApplyGuarded(const char* materialName, const char* stockFragment, int& rebound) noexcept
+            {
+                __try { rebound = Apply(materialName, stockFragment); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool ProgramExists()
+            {
+                void* manager = g_api.programManager();
+                return manager && g_api.exists(manager, std::string(kProgram));
+            }
+
+            // The std::string lives in ProgramExists: __try cannot share a
+            // frame with objects that need unwinding (C2712).
+            bool ProgramPresent() noexcept
+            {
+                __try { return ProgramExists(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+        }
+    }
+
+    // Runs after Ogre's initialiseResourceGroup returns (ogre_render_profile.cpp),
+    // when material scripts have just been parsed: the first call after the
+    // Enhanced programs load, and any reparse that put the stock program
+    // back, both get the rebind. Idempotent: only a pass still on the stock
+    // program is touched. CR's CR_scope decodes in its own shader. Not gated
+    // on HdrPipeline: the twin decodes only while t30 carries the HDR flag, so
+    // it is a passthrough with HDR off and an Options toggle needs no reparse.
+    void Dx11HdrScopeDecodeAfterResourceGroup(const std::string& group)
+    {
+        using namespace ScopeHdrDecode;
+        if (g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
+            return;
+        if (!Bind())
+            return;
+        if (!ProgramPresent())
+        {
+            // Groups parsed before Modable come before the Enhanced programs
+            // load (EnsureEnhancedResourceGroup), so only Modable proves absence.
+            static bool s_loggedAbsent = false;
+            if (!s_loggedAbsent && group == "Modable")
+            {
+                s_loggedAbsent = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: %s not loaded (stale renderer resources?); scope stays stock", kProgram);
+            }
+            return;
+        }
+        constexpr size_t kTargetCount = sizeof(kTargets) / sizeof(kTargets[0]);
+        static bool s_failLogged[kTargetCount] = {};
+        for (size_t i = 0; i < kTargetCount; ++i)
+        {
+            const auto& target = kTargets[i];
+            int rebound = 0;
+            if (!ApplyGuarded(target[0], target[1], rebound))
+                rebound = -1;
+            if (rebound > 0)
+                LogShimA(LogLevel::Info, kComponent, "[HDR] scope decode: material '%s' rebound (%d pass(es)) -> %s",
+                    target[0], rebound, kProgram);
+            else if (rebound < 0 && !s_failLogged[i])
+            {
+                // Logged once per material; the 60-frame recheck keeps retrying quietly.
+                s_failLogged[i] = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: material '%s' rebind failed; scope stays stock",
+                    target[0]);
+            }
         }
     }
 
