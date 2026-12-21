@@ -555,6 +555,10 @@ openshim_add_test(pilot_fp_presentation_policy_tests STD 20 SOURCES
     pilot_fp_presentation_policy_tests.cpp
 )
 
+openshim_add_test(pilot_fp_motion_policy_tests STD 20 SOURCES
+    pilot_fp_motion_policy_tests.cpp
+)
+
 if(WIN32 AND MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     openshim_add_test(weapon_presentation_bridges_win32_tests STD 20 SOURCES
         weapon_presentation_bridges_win32_tests.cpp

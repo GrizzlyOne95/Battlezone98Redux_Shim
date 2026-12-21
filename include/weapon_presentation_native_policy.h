@@ -374,7 +374,7 @@ namespace BZROpenShim::WeaponPresentation::NativePolicy
     }
 
     constexpr size_t kCraftSlots = 5;
-    constexpr std::array<std::string_view, 24> kCraftSlotKeys = {"recoilDistance", "recoilReturn",
+    constexpr std::array<std::string_view, 26> kCraftSlotKeys = {"kickMotion", "kickSpeed", "recoilDistance", "recoilReturn",
         "recoilPlaybackRate", "recoilName", "flashOffset", "recoilKick", "recoilAnimation", "recoilCockpit",
         "recoilSpin", "recoilHold", "casingOffset", "casingDirection", "cockpitFlashOffset",
         "emptyAnimation", "reloadAnimation", "drawAnimation",

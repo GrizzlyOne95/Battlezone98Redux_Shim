@@ -129,6 +129,38 @@ malformed list logs one `rejected` warning and plays nothing. Only the local
 player hears them, in first person. A new action replaces sounds still waiting,
 and a cancelled one drops them. Gated by `[SinglePlayer] MeshRecoil`.
 
+### Pilot motion: random kick and lowered run carry
+
+```ini
+[PersonClass]
+motionBone = "fp_proc"
+moveOffset = "0 -0.055 0"
+moveRotation = "-2 0 0"
+kickMotion1 = "0.020 0.004 1.4 0.9 1.6"
+kickSpeed1 = 30
+```
+
+`motionBone` names one bone of the first-person skeleton that rests at zero and
+that **no clip keys**; put the gun and arms below it and its pivot where the
+rifle should turn, such as the right hand. Without that key, or with a bone the
+skeleton lacks (one warning), nothing here runs.
+
+`kickMotion<N>` is one shot's typical peak: `back up pitch yaw roll`, in metres
+and degrees. Each shot varies the size, and pulls to a different side than the
+shot before; yaw and roll are the widest swing. It adds to `recoilAnimation<N>`,
+so give the clip the mechanism and a small kick, and leave the rest to this.
+`kickSpeed<N>` (4..80, default 26) is how fast the spring snaps and settles.
+
+`moveOffset` (`left up forward`, metres) and `moveRotation` (`pitch yaw roll`,
+degrees, positive pitch lifts the muzzle) ease in over about a third of a second
+while the pilot runs or walks on the ground, and back out when they stop. The
+stock person clips cut from one to the next, so an offset keyed into the run
+clips would snap instead.
+
+First person and local player only; shots leave from the same place as before.
+The random stream is OpenShim's own, so it is safe online. Gated by
+`[SinglePlayer] MeshRecoil`.
+
 A present `recoilAnimationN` wins over `recoilNameN`. An empty, malformed or
 unavailable explicit clip does not silently fall back to moving a node. Clips
 already enabled by another controller are refused on acquisition. Remove the

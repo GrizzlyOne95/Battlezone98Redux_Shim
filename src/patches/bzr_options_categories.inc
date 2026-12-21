@@ -58,7 +58,7 @@ static const char* const kShimCategoryHud[] = {
     kShimRowReticle, kShimRowDamage, kShimRowPalette, kShimRowFading, kShimRowMenuTheme };
 static const char* const kShimCategoryControls[] = {
     kShimRowKeyBindings, "Custom Keybinds", "Raw Mouse Input", "Input Smoothing", "Background Mouse", "List Wheel Scroll",
-    "Satellite Zoom", "Satellite Pan",
+    "Satellite Zoom", "Satellite Pan", "Inspect Weapon",
     "BZ2 Control Scheme", "Auto Group", "Group Member Menu", "Group Strip", "Editor Placement",
     "Controller UI", kShimRowController };
 static const char* const kShimCategoryGameplay[] = {
