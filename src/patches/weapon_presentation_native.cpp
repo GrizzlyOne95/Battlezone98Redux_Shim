@@ -1523,7 +1523,7 @@ namespace BZROpenShim::Hooks
                 }
 
                 int handle = 0;
-                if (!TryGetGameObjectHandleValue(user, handle) || handle <= 0)
+                if (!TryGetGameObjectHandleValue(user, handle) || handle == 0) // live handles often have the top bit set
                 {
                     g_PilotFpController.Reset(applyExu);
                     g_PilotAmmoController.Reset();
