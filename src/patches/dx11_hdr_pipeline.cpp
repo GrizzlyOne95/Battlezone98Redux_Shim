@@ -339,6 +339,9 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
 
 // Heat mask (half res): warm light the sprites added since the snapshot.
 // inputTex = scene after sprites, bloomTex = scene before sprites.
+)"
+        // Split: MSVC caps a single string literal at 16 KB.
+        R"(
 float4 PSHeatMask(VSOut i) : SV_Target
 {
     float3 d = max(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb - bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb, 0.0);
@@ -478,6 +481,33 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
         }
         else
         {
+            // An anti-aliased silhouette pixel can resolve to sky depth while its
+            // colour still holds unfogged terrain (#1706: 1px dark outline on
+            // ridges). Fog it like its nearest geometry neighbour instead.
+            float edgeW = 0.0;
+            uint depthW, depthH;
+            volDepthTex.GetDimensions(depthW, depthH);
+            [unroll]
+            for (int k = 0; k < 4; ++k)
+            {
+                int2 o = (k == 0) ? int2(1, 0) : (k == 1) ? int2(-1, 0) : (k == 2) ? int2(0, 1) : int2(0, -1);
+                float dn = volDepthTex.Load(int3(clamp(int2(i.pos.xy) + o, int2(0, 0), int2(depthW, depthH) - 1), 0));
+                if (abs(dn - volProjParams.w) > 1.0e-7)
+                {
+                    float wn = volProjParams.z * (volProjParams.y / (dn * volProjParams.z - volProjParams.x));
+                    edgeW = max(edgeW, wn);
+                }
+            }
+            if (edgeW > 0.0)
+            {
+                float edgeSlice = saturate(log2(max(edgeW, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
+                float4 edgeSample = volFroxelTex.SampleLevel(linearClamp, float3(i.uv, edgeSlice), 0);
+                volSample = edgeSample;
+                volScatter = max(edgeSample.rgb, 0.0);
+                hdr = hdr * saturate(edgeSample.a) + volScatter * volFroxelParams.w;
+            }
+            else
+            {
             // Skybox already represents the distant sky; add only subtle horizon shaft glow.
             float3 skyHdr = hdr + volScatter * (0.14 * volFroxelParams.w);
             if (hazeParams.z > 0.0)
@@ -488,6 +518,7 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
                 skyHdr = lerp(skyHdr, farFog, SkyHazeWeight(i.uv));
             }
             hdr = skyHdr;
+            }
         }
     }
     else if (hazeParams.z > 0.0 || cullParams.z > 0.0)
