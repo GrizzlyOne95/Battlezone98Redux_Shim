@@ -424,9 +424,10 @@ namespace BZROpenShim
         // prove it is still a Light: a freed Light keeps its base classes'
         // vtables, and a recycled block can be another Ogre object. Require
         // both of Ogre::Light's own vtable pointers.
+        // The recycled block can also be the rebuilt sun, which passes that.
         static bool PilotFlashlightLightLooksLive(void* light)
         {
-            return IsLiveOgreLight(light);
+            return IsLiveOgreLight(light) && !IsSceneSunLight(light);
         }
 
         // Mission lifecycle seam. Leaving simulation destroys every Ogre object
