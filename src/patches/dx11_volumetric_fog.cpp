@@ -321,14 +321,14 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
 
     // Ground-hugging Beer-Lambert extinction density:
     // - Zero inside cockpit (1.5..4m nearFade).
-    // - Lighter foreground haze (0.28x) before fogStart so close tanks stay crisp
+    // - Light foreground haze (0.10x) before fogStart so close tanks stay crisp
     //   while still catching sunbeams, headlights, and explosions.
     // - Full authored extinction across [fogStart..fogEnd] so distant terrain fades
     //   seamlessly into the skybox horizon.
     float relY = worldPos.y - fogMeta.x;
     float heightFactor = (relY >= 0.0) ? exp(-relY * 0.008) : exp(min(-relY * 0.012, 0.85));
     float nearFade = smoothstep(1.5, 4.0, linearDepth);
-    float distRamp = lerp(0.28, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
+    float distRamp = lerp(0.10, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
     float wispMod = SampleFogWisp(worldPos);
     float sigma = sunColorDensity.w * distRamp * heightFactor * wispMod * nearFade;
 
@@ -1303,9 +1303,10 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         const float froxelFar = (std::clamp)(rawFogEnd, 180.0f, 512.0f);
         const float fogStartClamped = (std::clamp)(rawFogStart, 4.0f, froxelFar * 0.6f);
         const float fogSpan = (std::max)(froxelFar - fogStartClamped, 40.0f);
-        // Target ~96% atmospheric extinction (tau ~ 3.2) by fogEnd so distant ridges
-        // blend seamlessly into the skybox horizon.
-        const float baseExtinction = (std::clamp)(3.2f / fogSpan, 0.0045f, 0.045f);
+        // Target ~90% atmospheric extinction (tau ~ 2.3) by fogEnd: distant ridges
+        // still blend into the skybox, but mid-range visibility stays close to
+        // stock linear fog (tau 3.2 hid ~80% at mid-span; #1714).
+        const float baseExtinction = (std::clamp)(2.3f / fogSpan, 0.0045f, 0.045f);
 
         const float invLogRatio = 1.0f / std::log2(froxelFar / VF::kFroxelNear);
         cb.froxelParams[0] = VF::kFroxelNear;
