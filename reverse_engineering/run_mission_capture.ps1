@@ -32,7 +32,12 @@ param(
     # slot with -ProbeLua as crsetup.lua; -Mission/-MissionDir are then ignored.
     [string]$CRMission = '',
     # Allow an existing campaignReimagined_debug.cfg (CR #802); default refuses.
-    [switch]$AllowDebugCfg
+    [switch]$AllowDebugCfg,
+    # Extra runtime files to deploy and hash-restore, as 'source=relative\dest'
+    # (comma-separated), e.g. an edited shader:
+    # 'C:\wt\resources\renderer\enhanced\x.hlsl=openshim\renderer\enhanced\x.hlsl'.
+    # A dll swap alone tests the old on-disk shaders.
+    [string]$ExtraFiles = ''
 )
 $ErrorActionPreference = 'Stop'
 if (-not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
@@ -82,6 +87,11 @@ if ($CRMission) {
     $Mission = $CRMission
 } else {
     $files += @{ Src = $ProbeLua; Dst = (Join-Path (Join-Path $GameRoot $MissionDir) "$Mission.lua") }
+}
+foreach ($e in ($ExtraFiles -split ',' | Where-Object { $_ })) {
+    $src, $rel = $e -split '=', 2
+    if (-not $rel) { throw "bad -ExtraFiles entry: $e" }
+    $files += @{ Src = $src.Trim(); Dst = (Join-Path $GameRoot $rel.Trim()) }
 }
 foreach ($p in @($gameExe) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
 
@@ -155,6 +165,10 @@ try {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
         if (-not (Get-Process -Id $gamePid -ErrorAction SilentlyContinue)) { Write-Warning '[capture] game exited early'; break }
+        # Every requested frame written: nothing left to wait for (the probe may
+        # still be running, or the player dead on the end screen).
+        $want = ($frameList -split ',').Count
+        if (@(Get-ChildItem -LiteralPath (Join-Path $GameRoot 'logs') -Filter 'openshim_frame_*.png' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }).Count -ge $want) { Write-Host "[capture] all $want frames written"; Start-Sleep -Seconds 3; break }
         if ((Test-Path -LiteralPath $bzLogger) -and (Get-Item -LiteralPath $bzLogger).LastWriteTime -gt $t0 -and
             (Select-String -LiteralPath $bzLogger -Pattern $DonePattern -Quiet)) { Write-Host '[capture] probe finished'; Start-Sleep -Seconds 5; break }
     }
