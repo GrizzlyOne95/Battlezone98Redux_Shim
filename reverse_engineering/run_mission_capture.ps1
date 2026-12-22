@@ -37,7 +37,10 @@ param(
     # (comma-separated), e.g. an edited shader:
     # 'C:\wt\resources\renderer\enhanced\x.hlsl=openshim\renderer\enhanced\x.hlsl'.
     # A dll swap alone tests the old on-disk shaders.
-    [string]$ExtraFiles = ''
+    [string]$ExtraFiles = '',
+    # Written to the live-test lock, so a waiting session can see who holds it.
+    [string]$Purpose = 'a visual check',
+    [string]$Session = 'run_mission_capture.ps1'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
@@ -104,7 +107,7 @@ try {
     if (Get-Process battlezone98redux -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) }) { throw 'a game from this install is already running' }
     try { $fs = [IO.File]::Open($lock, 'CreateNew', 'Write', 'None') } catch { throw "live-test lock held: $(Get-Content -LiteralPath $lock -Raw -ErrorAction SilentlyContinue)" }
     $lockTaken = $true
-    try { $b = [Text.Encoding]::UTF8.GetBytes("task: frame capture $Mission ($Tag) for DX11 visual bugs #1612/#1613/#1606 | started: $(Get-Date -Format s) | session: OpenShim bug sweep takeover 2026-12-19 pid=$PID"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
+    try { $b = [Text.Encoding]::UTF8.GetBytes("task: frame capture $Mission ($Tag) for $Purpose | started: $(Get-Date -Format s) | session: $Session pid=$PID"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
 
     $env:BZR_FORCE_WINDOWED = '1'
     . (Join-Path $repoRoot 'reverse_engineering\BZRHarness.ps1')

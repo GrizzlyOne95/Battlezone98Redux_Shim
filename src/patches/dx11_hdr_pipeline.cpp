@@ -437,10 +437,16 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
         float2 wobble = float2(sin(i.uv.y * 173.0 + t * 7.1) + sin(i.uv.y * 91.0 - t * 5.3),
                                sin(i.uv.x * 149.0 + t * 6.2) + sin(i.uv.x * 83.0 + t * 4.7)) * 0.5;
         sceneUv += wobble * heat * heatParams.x * texelSize.xy;
+        // A fog-corrected sprite pixel only holds for the depth behind that
+        // pixel, so the fog below follows the shift, in whole pixels.
+        if (abs(volFroxelParams.w) > 0.0)
+            sceneUv = (clamp(floor(sceneUv * texelSize.zw), 0.0, texelSize.zw - 1.0) + 0.5) * texelSize.xy;
     }
     float4 scene = inputTex.SampleLevel(linearClamp, sceneUv, 0);
     float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
-    float3 hdr = max(scene.rgb, 0.0);
+    // Can be negative: a fog-corrected alpha-blended sprite takes the terrain's
+    // haze back out here (dx11_soft_particles_policy.h, #1754). Clamped after the fog.
+    float3 hdr = scene.rgb;
     if (extraParams.x > 0.0 && volFroxelParams.w >= 0.0)
     {
         float4 ssr = ssrTex.SampleLevel(linearClamp, i.uv, 0);
@@ -449,12 +455,14 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
     }
     if (abs(volFroxelParams.w) > 0.0)
     {
-        float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
+        int2 fogPixel = int2(sceneUv * texelSize.zw);
+        float d = volDepthTex.Load(int3(fogPixel, 0));
         bool isSky = (abs(d - volProjParams.w) <= 1.0e-7);
         float slice = 1.0;
+        float w = 0.0;
         if (!isSky)
         {
-            float w = volProjParams.z * (volProjParams.y / (d * volProjParams.z - volProjParams.x));
+            w = volProjParams.z * (volProjParams.y / (d * volProjParams.z - volProjParams.x));
             if (w > 0.0)
                 slice = saturate(log2(max(w, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
         }
@@ -471,7 +479,26 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
             // transmittance (volSample.a) attenuates un-fogged HDR surfaces while
             // volScatter adds ambient fog + PSSM-shadowed sunbeams + headlights + explosions.
             float trans = saturate(volSample.a);
-            hdr = hdr * trans + volScatter * volFroxelParams.w;
+            float3 fogged = hdr * trans + volScatter * volFroxelParams.w;
+            if (!isSky && any(fogged < 0.0))
+            {
+                // Edge of a near object over fog-corrected smoke: the resolved
+                // colour is partly the smoke's, the depth is the object's.
+                // Fog it like the farthest neighbour, or it goes black.
+                float farW = w;
+                [unroll]
+                for (int n = 0; n < 4; ++n)
+                {
+                    int2 no = (n == 0) ? int2(1, 0) : (n == 1) ? int2(-1, 0) : (n == 2) ? int2(0, 1) : int2(0, -1);
+                    float dn = volDepthTex.Load(int3(clamp(fogPixel + no, int2(0, 0), int2(texelSize.zw) - 1), 0));
+                    if (abs(dn - volProjParams.w) > 1.0e-7)
+                        farW = max(farW, volProjParams.z * (volProjParams.y / (dn * volProjParams.z - volProjParams.x)));
+                }
+                float farSlice = saturate(log2(max(farW, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
+                float4 farFogSample = volFroxelTex.SampleLevel(linearClamp, float3(i.uv, farSlice), 0);
+                fogged = hdr * saturate(farFogSample.a) + max(farFogSample.rgb, 0.0) * volFroxelParams.w;
+            }
+            hdr = fogged;
             if (cullParams.z > 0.0)
             {
                 // Same far-slice colour the sky haze blends to.
@@ -491,7 +518,7 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
             for (int k = 0; k < 4; ++k)
             {
                 int2 o = (k == 0) ? int2(1, 0) : (k == 1) ? int2(-1, 0) : (k == 2) ? int2(0, 1) : int2(0, -1);
-                float dn = volDepthTex.Load(int3(clamp(int2(i.pos.xy) + o, int2(0, 0), int2(depthW, depthH) - 1), 0));
+                float dn = volDepthTex.Load(int3(clamp(fogPixel + o, int2(0, 0), int2(depthW, depthH) - 1), 0));
                 if (abs(dn - volProjParams.w) > 1.0e-7)
                 {
                     float wn = volProjParams.z * (volProjParams.y / (dn * volProjParams.z - volProjParams.x));
@@ -529,6 +556,7 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
         else
             hdr = lerp(hdr, hazeColour.rgb, CullFadeWeight(i.uv, d));
     }
+    hdr = max(hdr, 0.0);
     if (volFroxelParams.w >= 0.0)
         hdr += max(bloom, 0.0) * bloomParams.z;
     float expScale = bloomParams.w;
