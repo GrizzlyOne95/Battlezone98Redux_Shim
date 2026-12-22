@@ -151,6 +151,13 @@
 # "P2P Listener Shutting Down", and only on some runs (it depends on websocket retry timing).
 *BZLogger.txt :: BZRNet P2P Network Server IP Data Error, no local endpoint$
 
+# The lobby server's last data update for a hosted game can arrive just after the
+# client removed that lobby ("Removing lobby : ..." a few lines earlier), so the
+# lookup finds nothing. Same order in two unrelated runs (co-op kick 2026-12-12,
+# mode stress 2026-12-22). Only the lobby's own record (member = lobby) matches;
+# a failed update for a player is still reported.
+*BZLogger.txt :: CNetGameLobby::OnLobbyDataUpdate called for lobby (\w+), member \1 \(FAILED\)$
+
 # QuickLoad (plan step qload) tears the world down without leaving to the
 # menu. FogWake's end-of-world INFO summary then reports that its player
 # fallback was never placed; nothing failed (the word "failed" is in the
