@@ -1075,6 +1075,11 @@ namespace BZROpenShim
             }
             if (!IsFatalExceptionCode(record->ExceptionCode))
                 return EXCEPTION_CONTINUE_SEARCH;
+            // An import-slot store that lost a race faults with the slot lock
+            // held and is retried. A report takes the loader lock, and a DLL
+            // notification holding that may be waiting for the slot lock.
+            if (IatPatch::InSlotSwap())
+                return EXCEPTION_CONTINUE_SEARCH;
             // A first-chance report runs on the overflowed stack: the file
             // write and region scan double-fault and lose the unhandled report
             // and minidump that would otherwise follow.

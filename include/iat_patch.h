@@ -89,12 +89,24 @@ namespace IatPatch
         // Deliberately not HookEngine::CodePatchLock. That one is held across
         // whole installers, which load modules, while some import patches run
         // from DllMain under the loader lock: sharing it would order the two
-        // locks both ways. This is a leaf lock. Nothing is called under it
-        // except VirtualProtect and FlushInstructionCache.
+        // locks both ways. This is a leaf lock: SwapSlotOnce calls only
+        // VirtualProtect and FlushInstructionCache under it. A store that
+        // faults also runs the process's vectored exception handlers under it,
+        // before our __except, so ours must return at once when
+        // InSlotSwap() is set.
         inline SRWLOCK& SlotLock()
         {
             static SRWLOCK lock = SRWLOCK_INIT;
             return lock;
+        }
+
+        // Thread id of the store in progress, 0 for none. Written only under
+        // the lock. Not thread_local: a vectored handler reads it, and a
+        // thread can fault before or after its TLS exists.
+        inline volatile DWORD& SlotSwapThread()
+        {
+            static volatile DWORD thread = 0;
+            return thread;
         }
 
         inline SwapResult SwapSlotOnce(void** slot, void* expected, void* replacement)
@@ -104,17 +116,21 @@ namespace IatPatch
                 return SwapResult::ProtectFailed;
 
             void* seen = nullptr;
+            SlotSwapThread() = GetCurrentThreadId();
             __try
             {
                 seen = InterlockedCompareExchangePointer(
                     reinterpret_cast<PVOID volatile*>(slot), replacement, expected);
             }
-            __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
-                          ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+            __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                // Someone else has already put the page's protection back.
+                // Normally an access violation: someone else has already put
+                // the page's protection back. Anything else is caught too,
+                // because unwinding past here would leave the lock held.
+                SlotSwapThread() = 0;
                 return SwapResult::WriteFaulted;
             }
+            SlotSwapThread() = 0;
 
             DWORD ignored = 0;
             VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
@@ -122,6 +138,15 @@ namespace IatPatch
             return seen == expected ? SwapResult::Swapped : SwapResult::Changed;
         }
     }  // namespace Detail
+
+    // True while this thread is inside a slot store and holds the slot lock.
+    // A vectored handler that sees it must not take another lock (the loader
+    // lock included) or do file work: the fault is expected and is handled.
+    // Per DLL, like the lock.
+    inline bool InSlotSwap()
+    {
+        return Detail::SlotSwapThread() == GetCurrentThreadId();
+    }
 
     // Point one import slot at `replacement` if it still holds `expected`.
     // Every import-slot write goes through here. Publish the predecessor
@@ -374,7 +399,9 @@ namespace IatPatch
                             }
                             // Not installed, so the next attempt (or the
                             // caller's retry) must save the predecessor afresh.
-                            if (publish)
+                            // Unless another thread installed this same hook
+                            // through the same variable: then it is in use.
+                            if (publish && *const_cast<void* volatile*>(entry) != replacement)
                                 *original = nullptr;
                             if (swap != SwapResult::Changed)
                                 return Result::Faulted;

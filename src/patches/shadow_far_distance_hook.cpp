@@ -36,6 +36,7 @@
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "ui_performance.h"
 #include "openshim_events.h"
 #include "player_kill_trace.h"
@@ -485,7 +486,6 @@ namespace BZROpenShim
         using FnSetCastShadows = void(__thiscall*)(void* movable, bool enabled);
 
         bool g_InstallAttempted = false;
-        uintptr_t g_SetTypeIat = 0;
         FnLightSetType g_OriginalSetType = nullptr;
         FnSetCastShadows g_SetCastShadows = nullptr;
         std::atomic<std::uint32_t> g_Cleared = 0;
@@ -527,23 +527,28 @@ namespace BZROpenShim
 
         g_SetCastShadows = reinterpret_cast<FnSetCastShadows>(
             GetProcAddress(ogre, "?setCastShadows@MovableObject@Ogre@@QAEX_N@Z"));
-        g_SetTypeIat = FindMainImageImportSlot(
-            "OgreMain.dll", "?setType@Light@Ogre@@QAEXW4LightTypes@12@@Z");
-        if (!g_SetCastShadows || !g_SetTypeIat)
+        if (!g_SetCastShadows)
         {
             LogShimA(LogLevel::Warn, "FXLIGHTSHADOW",
-                "Light::setType import or setCastShadows export missing; fix not installed");
+                "setCastShadows export missing; fix not installed");
             return;
         }
 
-        g_OriginalSetType = *reinterpret_cast<FnLightSetType*>(g_SetTypeIat);
-        if (!WritePointerValue(g_SetTypeIat, reinterpret_cast<void*>(&SetTypeHook)))
+        void** setTypeSlot = nullptr;
+        const IatPatch::Result patched = IatPatch::PatchImport(
+            GetModuleHandleW(nullptr), "OgreMain.dll",
+            "?setType@Light@Ogre@@QAEXW4LightTypes@12@@Z",
+            reinterpret_cast<void*>(&SetTypeHook),
+            reinterpret_cast<void**>(&g_OriginalSetType), &setTypeSlot);
+        if (patched != IatPatch::Result::Patched)
         {
-            LogShimA(LogLevel::Warn, "FXLIGHTSHADOW", "could not write the setType import slot");
+            LogShimA(LogLevel::Warn, "FXLIGHTSHADOW", "%s; fix not installed",
+                patched == IatPatch::Result::NotFound
+                    ? "Light::setType import missing" : "could not write the setType import slot");
             return;
         }
         LogShimA(LogLevel::Info, "FXLIGHTSHADOW",
             "installed: non-directional lights typed by the exe no longer cast shadows (iat=0x%08lX)",
-            static_cast<unsigned long>(g_SetTypeIat));
+            static_cast<unsigned long>(reinterpret_cast<uintptr_t>(setTypeSlot)));
     }
 }

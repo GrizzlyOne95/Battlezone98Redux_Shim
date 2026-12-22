@@ -379,6 +379,8 @@ namespace BZROpenShim::BootstrapFileIo
                         for (int attempt = 0; attempt < 8; ++attempt)
                         {
                             void* const current = *const_cast<void* volatile*>(iatEntry);
+                            if (current == newFunc)
+                                return true;
                             const bool publish = oldFunc && *oldFunc == nullptr;
                             if (publish)
                                 *oldFunc = current;
@@ -386,7 +388,8 @@ namespace BZROpenShim::BootstrapFileIo
                                 IatPatch::SwapSlot(iatEntry, current, newFunc);
                             if (swap == IatPatch::SwapResult::Swapped)
                                 return true;
-                            if (publish)
+                            // Keep it if another thread installed this same hook.
+                            if (publish && *const_cast<void* volatile*>(iatEntry) != newFunc)
                                 *oldFunc = nullptr;
                             if (swap != IatPatch::SwapResult::Changed)
                                 return false;

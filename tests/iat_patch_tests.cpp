@@ -135,6 +135,79 @@ namespace
         std::printf("shared slot: hooks lost in %d of 1000 rounds\n", lost);
         Check(lost == 0, "every hook on a shared slot must stay in the chain");
     }
+
+    // Several threads installing one hook through one variable: whoever loses
+    // must not clear the predecessor the installed hook is using.
+    void TestThreadsInstallSameHook()
+    {
+        SharedPageImage fixture;
+        int bad = 0;
+        for (int round = 0; round < 1000; ++round)
+        {
+            fixture.Reset();
+            void* previous = nullptr;
+            RunTogether([&](int) {
+                BZROpenShim::IatPatch::PatchImport(
+                    fixture.Module(), "fixture.dll", kNames[0], kHooks[0], &previous);
+            });
+            if (previous != reinterpret_cast<void*>(&Original) ||
+                reinterpret_cast<void*>(fixture.slots[0].u1.Function) != kHooks[0])
+                ++bad;
+        }
+        std::printf("same hook: predecessor wrong in %d of 1000 rounds\n", bad);
+        Check(bad == 0, "a hook installed twice at once must keep its predecessor");
+    }
+
+    void* g_watchedSlot = nullptr;
+    std::atomic<int> g_faults{0};
+    std::atomic<int> g_unflaggedFaults{0};
+
+    LONG WINAPI WatchSlotFaults(EXCEPTION_POINTERS* pointers)
+    {
+        const EXCEPTION_RECORD& record = *pointers->ExceptionRecord;
+        if (record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
+            record.ExceptionInformation[1] == reinterpret_cast<ULONG_PTR>(g_watchedSlot))
+        {
+            ++g_faults;
+            if (!BZROpenShim::IatPatch::InSlotSwap())
+                ++g_unflaggedFaults;
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // Code outside this DLL re-protects the page without our lock. Vectored
+    // handlers must be able to tell such a fault, and the lock must survive it.
+    void TestForeignReprotect()
+    {
+        SharedPageImage fixture;
+        g_watchedSlot = &fixture.slots[0];
+        void* const handler = AddVectoredExceptionHandler(1, WatchSlotFaults);
+        std::atomic<bool> stop{false};
+        std::thread foreign([&] {
+            DWORD ignored = 0;
+            while (!stop.load())
+                VirtualProtect(fixture.slots, sizeof(void*), PAGE_READONLY, &ignored);
+        });
+        for (int round = 0; round < 200000 && g_faults.load() < 20; ++round)
+        {
+            void* previous = nullptr;
+            BZROpenShim::IatPatch::PatchImport(fixture.Module(), "fixture.dll", kNames[0],
+                (round & 1) ? reinterpret_cast<void*>(&Original) : kHooks[0], &previous);
+        }
+        stop = true;
+        foreign.join();
+        RemoveVectoredExceptionHandler(handler);
+        std::printf("foreign re-protect: %d faults, %d unflagged\n",
+            g_faults.load(), g_unflaggedFaults.load());
+        Check(g_unflaggedFaults.load() == 0, "a faulting store must be flagged");
+        Check(!BZROpenShim::IatPatch::InSlotSwap(), "the flag must clear after a fault");
+
+        fixture.Reset();
+        void* previous = nullptr;
+        Check(BZROpenShim::IatPatch::PatchImport(fixture.Module(), "fixture.dll", kNames[0],
+                  kHooks[0], &previous) == BZROpenShim::IatPatch::Result::Patched,
+            "patching must still work after faults");
+    }
 }
 
 int main()
@@ -194,5 +267,7 @@ int main()
     VirtualFree(image, 0, MEM_RELEASE);
     TestThreadsChainOneSlot();
     TestThreadsShareOnePage();
+    TestThreadsInstallSameHook();
+    TestForeignReprotect();
     std::puts("IAT readiness / forwarding tests passed");
 }
