@@ -813,6 +813,7 @@
     <ClInclude Include="src\patches\bzr_hooks_internal.h" />
     <ClInclude Include="include\engine_globals.h" />
     <ClInclude Include="include\iat_patch.h" />
+    <ClInclude Include="include\vtable_owner.h" />
     <ClInclude Include="include\shared_ucrt.h" />
     <ClInclude Include="include\lua_formation_fix.h" />
     <ClInclude Include="include\lua_api_fixes.h" />
