@@ -53,6 +53,7 @@
 #include "editor_view_order.h"
 #include "bool_token.h"
 #include "early_addresses.h"
+#include "iat_patch.h"
 #include "openshim_layout.h"
 #include "shim_log.h"
 
@@ -199,17 +200,6 @@ namespace BZROpenShim
         FnInitTerm g_originalInitTerm = nullptr;
         void** g_initTermSlot = nullptr;
 
-        bool WriteImportSlot(void** slot, void* value)
-        {
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect))
-                return false;
-            *slot = value;
-            DWORD ignored = 0;
-            VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
-            return true;
-        }
-
         // One shot: restore the import, apply the writes against the now
         // decrypted image, then let the constructors run.
         void __cdecl InitTermHook(void (__cdecl** first)(), void (__cdecl** last)())
@@ -217,7 +207,8 @@ namespace BZROpenShim
             const FnInitTerm original = g_originalInitTerm;
             if (g_initTermSlot)
             {
-                WriteImportSlot(g_initTermSlot, reinterpret_cast<void*>(original));
+                IatPatch::SwapSlot(g_initTermSlot, reinterpret_cast<void*>(&InitTermHook),
+                                   reinterpret_cast<void*>(original));
                 g_initTermSlot = nullptr;
                 ApplyGuardedPriorityWrites();
             }
@@ -266,7 +257,7 @@ namespace BZROpenShim
 
             g_originalInitTerm = reinterpret_cast<FnInitTerm>(initTerm);
             g_initTermSlot = slot;
-            if (!WriteImportSlot(slot, reinterpret_cast<void*>(&InitTermHook)))
+            if (IatPatch::SwapSlot(slot, initTerm, reinterpret_cast<void*>(&InitTermHook)) != IatPatch::SwapResult::Swapped)
             {
                 g_initTermSlot = nullptr;
                 return false;

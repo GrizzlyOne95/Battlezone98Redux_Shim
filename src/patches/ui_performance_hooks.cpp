@@ -218,14 +218,7 @@ namespace BZROpenShim::UiPerfHooks
         static void RestoreImportSlot(void** slot, void* hook, void* original) noexcept
         {
             if (!slot || !hook || !original) return;
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect))
-                return;
-            InterlockedCompareExchangePointer(
-                reinterpret_cast<PVOID volatile*>(slot), original, hook);
-            DWORD ignored = 0;
-            VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
-            FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
+            IatPatch::SwapSlot(slot, hook, original);
         }
 
         static bool BuildTriggerFilePath(char (&path)[MAX_PATH])
@@ -390,20 +383,9 @@ namespace BZROpenShim::UiPerfHooks
 
             if (g_PeekMessageAIat && g_RealPeekMessageA)
             {
-                DWORD oldProtect = 0;
-                if (VirtualProtect(g_PeekMessageAIat, sizeof(void*),
-                                   PAGE_READWRITE, &oldProtect))
-                {
-                    InterlockedCompareExchangePointer(
-                        reinterpret_cast<PVOID volatile*>(g_PeekMessageAIat),
-                        reinterpret_cast<void*>(g_RealPeekMessageA),
-                        reinterpret_cast<void*>(&Hooked_PeekMessageA));
-                    DWORD ignored = 0;
-                    VirtualProtect(g_PeekMessageAIat, sizeof(void*),
-                                   oldProtect, &ignored);
-                    FlushInstructionCache(GetCurrentProcess(),
-                                          g_PeekMessageAIat, sizeof(void*));
-                }
+                IatPatch::SwapSlot(g_PeekMessageAIat,
+                                   reinterpret_cast<void*>(&Hooked_PeekMessageA),
+                                   reinterpret_cast<void*>(g_RealPeekMessageA));
             }
             g_PeekMessageAIat = nullptr;
             g_RealPeekMessageA = nullptr;

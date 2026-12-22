@@ -11,6 +11,7 @@
 #include "bzr_options_ui.h"
 #include "matchmaking_server.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "dns_family_policy.h"
 #include "net_send_interval_policy.h"
 #include "os_version_handshake.h"
@@ -5609,14 +5610,21 @@ namespace
 
             if (matched)
             {
-                DWORD oldProtect = 0;
-                if (!VirtualProtect(&thunk->u1.Function, sizeof(thunk->u1.Function), PAGE_READWRITE, &oldProtect))
+                auto** slot = reinterpret_cast<void**>(&thunk->u1.Function);
+                void* current = nullptr;
+                IatPatch::SwapResult swap = IatPatch::SwapResult::Changed;
+                for (int attempt = 0; attempt < 8 && swap == IatPatch::SwapResult::Changed; ++attempt)
+                {
+                    current = *const_cast<void* volatile*>(slot);
+                    swap = IatPatch::SwapSlot(slot, current, reinterpret_cast<void*>(target.hook));
+                }
+                if (swap != IatPatch::SwapResult::Swapped)
+                {
+                    LogShimA(LogLevel::Warn, "net", "[OpenShimNet] Could not write the %s import slot in %s", target.name, moduleLabel);
                     return false;
-
+                }
                 if (previousTarget)
-                    *previousTarget = reinterpret_cast<FARPROC>(static_cast<uintptr_t>(thunk->u1.Function));
-                thunk->u1.Function = static_cast<DWORD>(reinterpret_cast<uintptr_t>(target.hook));
-                VirtualProtect(&thunk->u1.Function, sizeof(thunk->u1.Function), oldProtect, &oldProtect);
+                    *previousTarget = reinterpret_cast<FARPROC>(current);
 
                 Logf("[OpenShimNet] Patched %s import in %s", target.name, moduleLabel);
                 return true;
