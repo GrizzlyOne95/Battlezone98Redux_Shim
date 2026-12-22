@@ -15,9 +15,10 @@
 // to a thunk plus a NOP. The thunk leaves through the function's own epilogue
 // when the pointer is null, and otherwise repeats the instruction and resumes.
 // Every loop top has the frame as the prologue left it, so the epilogue is
-// valid from there; nothing jumps into the replaced bytes. Messages not sent
-// stay queued, and Galaxy.dll has already scheduled its reconnect, which
-// sends them.
+// valid from there; nothing jumps into the replaced bytes. Messages not
+// yet sent stay queued. Galaxy.dll does not reconnect by itself here: it
+// connects again, and sends them, when the next message is queued or a request
+// is retried. The message whose send failed is lost, as in stock.
 //
 // Only an otherwise-crashing case changes, so it runs everywhere, MP included.
 
@@ -53,7 +54,7 @@ namespace BZROpenShim
             {
                 if (InterlockedDecrement(&g_LogBudget) >= 0)
                     LogShimA(LogLevel::Info, kComponent,
-                             "Galaxy helper connection closed during a resend; messages stay queued");
+                             "Galaxy helper connection closed during a resend; unsent messages stay queued until Galaxy connects again");
             }
 
             // edi = the Galaxy connection manager in all three. eax, ecx, edx
