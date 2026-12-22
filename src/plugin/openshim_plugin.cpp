@@ -111,6 +111,7 @@
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
 #include "follow_task_weapon_guard_install.h"
+#include "path_spawn_load_init_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
 #include "lua_send_length_install.h"
@@ -345,6 +346,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // check; a follower with no weapon in its mask slots crashed (#1648). The
     // block now takes its own "no fire" exit. Crash-only, byte-guarded, always on.
     PATCH_STAGE(BZROpenShim::FollowTaskWeapon::InstallFollowTaskWeaponGuardIfPossible());
+
+    // A savegame load recreated PathSpawn with leftover heap memory as its
+    // state, items and item count, and Execute then looped past the item array
+    // (#1738). They now start at zero. Byte-guarded, always on.
+    PATCH_STAGE(BZROpenShim::PathSpawnLoad::InstallPathSpawnLoadInitIfPossible());
 
     // The build menu indexed its 3-entry team colour array with a team clamped
     // to 0..3, so team 3+ drew in the stack cookie's colour. Clamp max becomes 2.

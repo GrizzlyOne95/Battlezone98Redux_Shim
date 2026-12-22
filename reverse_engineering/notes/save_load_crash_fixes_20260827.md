@@ -47,6 +47,13 @@ stale slots, checks the nested state before reading flags, and preserves the
 stock dead-object filter. Returning null sends `PathSpawn` through its existing
 missing-object recovery path.
 
+Update 2026-12-21 (#1738): this guard covers only one symptom. The leftover item
+count makes `PathSpawn::Execute` loop past its 100 slots and crash at
+`battlezone98redux.exe+0x19C692` (`0x0059C692`). `path_spawn_load_init.cpp` now
+detours the load constructor and zeroes the state (`+0x18`), the items (`+0x1C`,
+`0x1130` bytes) and the count (`+0x114C`) after the stock code has run.
+Live-tested on GOG: 2 of 10 loads crashed without it, 0 of 10 with it.
+
 The patch site is found by a unique full-function signature with a known-build
 fallback of `0x00462630`. Startup validation reported one signature match and a
 successful five-byte jump patch.

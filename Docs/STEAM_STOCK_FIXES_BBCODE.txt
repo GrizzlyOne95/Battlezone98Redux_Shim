@@ -68,6 +68,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [list]
 [*] Fixed a first-frame crash when a pilot ODF puts weaponHard1 outside [GameObjectClass], or a script empties the selected pilot weapon slot. Stock looks up the pilot's weapons without checking the pilot has any.
 [*] Fixed a crash when a saved mission loads a stale object handle. Stock accepted a leftover handle that pointed at an empty object slot and then read from it.
+[*] Fixed a random crash right after loading a save on maps that use certain Instant Action mission types. Stock doesn't save or reset the powerup respawner's item list, so it ran on whatever was left in memory.
 [*] Fixed a crash and a stuck turbo sound on hover craft whose thrust and turbo sounds share one wav file. Stock stopped the first sound with that filename, which freed the thrust loop and left the craft writing into freed memory.
 [*] Fixed a crash on hover craft models with more than 8 throttle nacelles. Stock stores nacelles in an eight-slot array with no bounds check, so a ninth overran it.
 [*] Fixed a crash from a draw_multi ODF with a missing or garbage renderCount. Stock passes the ODF count straight to a memory allocation without checking it.

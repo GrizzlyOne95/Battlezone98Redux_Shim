@@ -394,6 +394,7 @@
     <ClCompile Include="src\patches\failed_mesh_retry.cpp" />
     <ClCompile Include="src\patches\give_weapon_selected_guard.cpp" />
     <ClCompile Include="src\patches\follow_task_weapon_guard.cpp" />
+    <ClCompile Include="src\patches\path_spawn_load_init.cpp" />
     <ClCompile Include="src\patches\build_menu_team_color.cpp" />
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
     <ClCompile Include="src\patches\lua_send_length.cpp" />
@@ -847,6 +848,8 @@
     <ClInclude Include="include\give_weapon_selected_guard.h" />
     <ClInclude Include="include\give_weapon_selected_guard_install.h" />
     <ClInclude Include="include\follow_task_weapon_guard_install.h" />
+    <ClInclude Include="include\path_spawn_load_init.h" />
+    <ClInclude Include="include\path_spawn_load_init_install.h" />
     <ClInclude Include="include\build_menu_team_color.h" />
     <ClInclude Include="include\build_menu_team_color_install.h" />
     <ClInclude Include="include\sniper_kill_credit.h" />
