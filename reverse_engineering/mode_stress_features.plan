@@ -24,9 +24,12 @@ ia lcbench.bzn 25
 qsave 5
 qload 30
 shell 3
-mission misn03cr.bzn 60 cr_campaign
+# misn03cr fails itself in idle play (enemies kill solar array 1,
+# misn03f1.des), as early as ~44 s mission time: keep hold + qsave +
+# qload well under that, as the default plan does (#1694).
+mission misn03cr.bzn 10 cr_campaign
 qsave 5
-qload 30
+qload 10
 shell 3
 mission bd01cr.bzn 60 cr_blackdog
 shell 3
