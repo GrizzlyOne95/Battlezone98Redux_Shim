@@ -94,13 +94,13 @@ if ($CRMission) {
 foreach ($e in ($ExtraFiles -split ',' | Where-Object { $_ })) {
     $src, $rel = $e -split '=', 2
     if (-not $rel) { throw "bad -ExtraFiles entry: $e" }
-    $files += @{ Src = $src.Trim(); Dst = (Join-Path $GameRoot $rel.Trim()) }
+    $files += @{ Src = $src.Trim(); Dst = (Join-Path $GameRoot $rel.Trim()); Move = $true }
 }
 foreach ($p in @($gameExe) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
 
 $bak = Join-Path $out 'bak'; New-Item -ItemType Directory -Force -Path $bak | Out-Null
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
-$lockTaken = $false; $iniHash = $null; $deployed = @(); $gamePid = 0; $t0 = Get-Date
+$lockTaken = $false; $restoreFailed = @(); $iniHash = $null; $deployed = @(); $gamePid = 0; $t0 = Get-Date
 $iniPath = Join-Path $GameRoot 'openshim\openshim.ini'
 $bzLogger = Join-Path $GameRoot 'logs\BZLogger.txt'
 try {
@@ -181,12 +181,14 @@ finally {
     foreach ($v in 'OPENSHIM_FRAME_CAPTURE', 'OPENSHIM_FRAME_CAPTURE_STEP_MS', 'OPENSHIM_FRAME_CAPTURE_SIZE') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
     foreach ($log in 'BZLogger.txt', 'openshim.log', 'BZOgreLogfile.log') { $s = Join-Path $GameRoot "logs\$log"; if (Test-Path -LiteralPath $s) { try { Copy-Item -LiteralPath $s -Destination (Join-Path $out $log) -Force } catch { } } }
     try { Get-ChildItem -LiteralPath (Join-Path $GameRoot 'logs') -Filter 'openshim_frame_*.png' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $out $_.Name) -Force } } catch { Write-Warning "png move: $_" }
+    # A game that is still closing keeps its DLLs locked, and the restore would fail.
+    if ($gamePid) { Wait-Process -Id $gamePid -Timeout 30 -ErrorAction SilentlyContinue }
     foreach ($f in $deployed) {
         try {
             if ($f.Had -and $f.Move) { Remove-Item -LiteralPath $f.Dst -Force; Move-Item -LiteralPath $f.Bak -Destination $f.Dst -Force; Write-Host "[capture] restored $(Split-Path $f.Dst -Leaf) hashOk=$((Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash)" }
             elseif ($f.Had) { Copy-Item -LiteralPath $f.Bak -Destination $f.Dst -Force; Write-Host "[capture] restored $(Split-Path $f.Dst -Leaf) hashOk=$((Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash)" }
             else { Remove-Item -LiteralPath $f.Dst -Force }
-        } catch { Write-Warning "restore $($f.Dst): $_" }
+        } catch { $restoreFailed += $f.Dst; Write-Warning "restore $($f.Dst): $_" }
     }
     if ($iniHash) { try { Copy-Item -LiteralPath (Join-Path $bak 'openshim.ini.orig') -Destination $iniPath -Force; Write-Host "[capture] restored openshim.ini hashOk=$((Get-FileHash -LiteralPath $iniPath).Hash -eq $iniHash)" } catch { Write-Warning "ini restore: $_" } }
     try {
@@ -200,6 +202,7 @@ finally {
     try { $null = Restore-BZROgreConfig -GameRoot $GameRoot } catch { Write-Warning "ogre restore: $_" }
     if ($lockTaken) { try { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue } catch { } }
 }
+if ($restoreFailed) { Write-Error "NOT RESTORED (originals in $bak): $($restoreFailed -join ', ')" -ErrorAction Continue }
 $log = Join-Path $out 'BZLogger.txt'
 if (Test-Path -LiteralPath $log) {
     Write-Host '[capture] probe lines:'
