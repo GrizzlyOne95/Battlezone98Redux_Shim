@@ -201,3 +201,22 @@ logs_openshim.log :: \[TERRAIN-HD\] native tiles declined: live paint needs a fu
 *openshim.log :: \[WARN\] \[fogwake\] \[FOGWAKE\] in-shader fog stands down: active render system is not Direct3D11$
 # The same generic VSync advisory as the D3D11 rule above, in Ogre's D3D9 words.
 *BZOgreLogfile.log :: D3D9 : WARNING - disabling VSync in windowed mode can cause timing issues
+
+# DX9 scene-recovery fix (#1691) says it is installed; the word "exception"
+# in its description trips the filter. A real recovery logs its own line.
+*openshim.log :: \[INFO\] \[dx9-recovery\] \[DX9 Recovery\] scene recovery installed: 
+
+# Person gib spawn record with zero failed pieces (a pilot or soldier died
+# and broke into gib pieces as designed); same as the FRACTURE row above.
+*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] person mesh=\S+ runtime spawned=\d+ failed=0 
+
+# The objective-marker guard refusing a 33rd SetObjectiveOn: stock writes
+# past its 32-entry marker array here. lcbench's script marks more than 32
+# objects; the guard working is the expected outcome, not a fault.
+*openshim.log :: \[WARN\] \[OBJMARKER\] marker list full \(32 objects\): SetObjectiveOn ignored; stock would corrupt memory$
+
+# Stock BZ_ASSETS meshes with a few vertices that have no bone weights
+# (cblpad 4, cspilo_fp 7, cvhaul 7, sspilo_fp 7; counted with CR's
+# Tools/fix_unweighted_vertices.py --check). Stock missions and instant
+# action load the stock copies; CR ships weighted copies in its own mod.
+*BZOgreLogfile.log :: WARNING: the mesh '(cblpad|cspilo_fp|cvhaul|sspilo_fp)\.mesh' includes vertices without bone assignments
