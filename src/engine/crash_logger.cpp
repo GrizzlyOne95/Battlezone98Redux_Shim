@@ -1253,16 +1253,6 @@ namespace BZROpenShim
             void** original;
         };
 
-        void RestoreImportSlot(void** slot, void* value)
-        {
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) return;
-            *slot = value;
-            DWORD ignored = 0;
-            VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
-            FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
-        }
-
         // Fails closed per import: a slot that cannot be patched, or whose
         // current target differs from the one this group already chains to,
         // is left as it was and logged.
@@ -1285,7 +1275,7 @@ namespace BZROpenShim
                 if (result != IatPatch::Result::Patched) continue;
                 if (prior && *hooks[index].original && prior != *hooks[index].original)
                 {
-                    if (slot) RestoreImportSlot(slot, prior);
+                    if (slot) IatPatch::SwapSlot(slot, hooks[index].replacement, prior);
                     LogShimA(LogLevel::Warn, "crash", "%s in %s already leads elsewhere; left unhooked",
                              hooks[index].function, label);
                     continue;

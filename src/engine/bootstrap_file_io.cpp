@@ -8,6 +8,7 @@
 #include "bootstrap_file_io.h"
 #include "early_addresses.h"
 #include "game_log_path.h"
+#include "iat_patch.h"
 #include "reference_build.h"
 
 #include <atomic>
@@ -375,15 +376,22 @@ namespace BZROpenShim::BootstrapFileIo
                     if (std::strcmp(reinterpret_cast<const char*>(importByName->Name), funcName) == 0)
                     {
                         auto** iatEntry = reinterpret_cast<void**>(&thunk->u1.Function);
-                        DWORD oldProtect = 0;
-                        if (!VirtualProtect(iatEntry, sizeof(void*), PAGE_READWRITE, &oldProtect))
-                            return false;
-
-                        if (oldFunc && *oldFunc == nullptr)
-                            *oldFunc = *iatEntry;
-                        *iatEntry = newFunc;
-                        VirtualProtect(iatEntry, sizeof(void*), oldProtect, &oldProtect);
-                        return true;
+                        for (int attempt = 0; attempt < 8; ++attempt)
+                        {
+                            void* const current = *const_cast<void* volatile*>(iatEntry);
+                            const bool publish = oldFunc && *oldFunc == nullptr;
+                            if (publish)
+                                *oldFunc = current;
+                            const IatPatch::SwapResult swap =
+                                IatPatch::SwapSlot(iatEntry, current, newFunc);
+                            if (swap == IatPatch::SwapResult::Swapped)
+                                return true;
+                            if (publish)
+                                *oldFunc = nullptr;
+                            if (swap != IatPatch::SwapResult::Changed)
+                                return false;
+                        }
+                        return false;
                     }
                 }
 

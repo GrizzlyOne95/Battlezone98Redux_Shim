@@ -42,6 +42,7 @@
 #include "engine_globals.h"
 #include "memory_access.h"
 #include "ogre_runtime.h"
+#include "iat_patch.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -1651,12 +1652,8 @@ namespace BZROpenShim
                     void** slot = reinterpret_cast<void**>(&thunk->u1.Function);
                     if (*slot != target)
                         continue;
-                    DWORD oldProtect = 0;
-                    if (!VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect))
+                    if (IatPatch::SwapSlot(slot, target, replacement) != IatPatch::SwapResult::Swapped)
                         continue;
-                    *slot = replacement;
-                    DWORD ignored = 0;
-                    VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
                     ++patched;
                 }
             }
