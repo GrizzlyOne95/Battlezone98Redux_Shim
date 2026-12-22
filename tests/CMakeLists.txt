@@ -1093,6 +1093,10 @@ openshim_add_test(script_crash_guard_policy_tests STD 14 SOURCES
     script_crash_guard_policy_tests.cpp
 )
 
+openshim_add_test(path_spawn_load_init_tests STD 14 SOURCES
+    path_spawn_load_init_tests.cpp
+)
+
 openshim_add_test(autosave_gate_tests STD 20 SOURCES
     autosave_gate_tests.cpp
 )

@@ -712,8 +712,10 @@ namespace BZROpenShim
         // battlezone98redux.exe.16444.dmp captured this in PathSpawn::Execute
         // owned by Inst4XMission. Redux reconstructs PathSpawn through a load
         // constructor that initializes only its AiProcess base, allowing cached
-        // derived-state handles to be stale. Handle 0xBF800000 selected slot
-        // 0xBF8, whose generation and object pointer were both zero.
+        // derived-state handles to be stale (path_spawn_load_init.cpp now
+        // clears that state, #1738; this check still covers every other
+        // caller). Handle 0xBF800000 selected slot 0xBF8, whose generation and
+        // object pointer were both zero.
         // Round-tripping through GetHandle rejects that slot because an empty
         // object returns handle 0.
         void* object = GameObjectFromHandleGog(handle);
