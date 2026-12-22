@@ -220,3 +220,11 @@ logs_openshim.log :: \[TERRAIN-HD\] native tiles declined: live paint needs a fu
 # Tools/fix_unweighted_vertices.py --check). Stock missions and instant
 # action load the stock copies; CR ships weighted copies in its own mod.
 *BZOgreLogfile.log :: WARNING: the mesh '(cblpad|cspilo_fp|cvhaul|sspilo_fp)\.mesh' includes vertices without bone assignments
+
+# [Diagnostics] HitchLog = 1 (a user opt-in, off by default) announces its
+# frame telemetry and CPU sampler at startup at WARN level so it is never
+# left on unnoticed. A run with it on carries extra sampler load; the lines
+# themselves are not a fault.
+*openshim.log :: \[WARN\] \[perf-telemetry\] ACTIVE frames=\d+ vaIntervalSeconds=\d+ maxFrameBytes=\d+ label=hitchlog 
+*openshim.log :: \[WARN\] \[cpu-sampler\] Hitch logging ON \(\[Diagnostics\] HitchLog\): 
+*openshim.log :: \[WARN\] \[cpu-sampler\] ACTIVE requestedHz=\d+ depth=\d+ 
