@@ -75,6 +75,8 @@ namespace BZROpenShim::RenderProfiles
                                                              void* edx,
                                                              const std::string* scheme);
 
+        void ReplayMissedViewportSchemes();
+
         // ---- process state (guarded by s_stateLock) -----------------------
         SRWLOCK s_stateLock = SRWLOCK_INIT;
 
@@ -2649,6 +2651,7 @@ namespace BZROpenShim::RenderProfiles
             if (group == "Modable")
             {
                 EnsureEnhancedResourceGroup();
+                ReplayMissedViewportSchemes();
             }
             s_originalInitialiseGroup(manager, group);
             // Materials in this group are now parsed; a reparse restores the
@@ -5797,6 +5800,39 @@ namespace BZROpenShim::RenderProfiles
                 }
             }
             return count;
+        }
+
+        // The engine sets its viewport scheme once at graphics init and not
+        // again until the mission. When graphics init beats the patch thread,
+        // the takeover misses that call: no quality tier is recorded, so the
+        // import prune stays off while Modable parses and every material keeps
+        // all of its base's techniques (about 1.4 GB in a large mod, enough to
+        // run a 32-bit game out of memory). Pass the scheme each viewport
+        // already has through the hook. Runs on the engine thread, between
+        // parses, where the hook's own first call normally lands.
+        void ReplayMissedViewportSchemes()
+        {
+            if (s_seenTierMask.load(std::memory_order_acquire) != 0 ||
+                !s_schemeTakeoverInstalled.load(std::memory_order_acquire))
+            {
+                return;
+            }
+            void* viewports[8] = {};
+            const size_t count = CollectActiveViewports(viewports, 8);
+            size_t replayed = 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                std::string scheme;
+                if (ReadViewportScheme(viewports[i], scheme) && IsModernMaterialScheme(scheme))
+                {
+                    ViewportSetMaterialSchemeHookImpl(viewports[i], nullptr, &scheme);
+                    ++replayed;
+                }
+            }
+            LogShimA(LogLevel::Info, kLogTag,
+                     "scheme takeover missed the engine's first call; replayed %zu of %zu viewports "
+                     "before Modable parsing (tiers=0x%X)",
+                     replayed, count, s_seenTierMask.load(std::memory_order_acquire));
         }
     } // anonymous namespace
 
