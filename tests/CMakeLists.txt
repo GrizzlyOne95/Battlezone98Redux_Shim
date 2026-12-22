@@ -34,6 +34,8 @@ add_test(NAME sun_flare_occlusion_policy_tests COMMAND sun_flare_occlusion_polic
 add_executable(dx11_soft_particles_policy_tests dx11_soft_particles_policy_tests.cpp)
 target_include_directories(dx11_soft_particles_policy_tests PRIVATE ../include)
 target_compile_features(dx11_soft_particles_policy_tests PRIVATE cxx_std_17)
+target_compile_definitions(dx11_soft_particles_policy_tests PRIVATE
+    OPENSHIM_FIXEDFUNC_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_dx11_fixedfunc-sm4.hlsl")
 add_test(NAME dx11_soft_particles_policy_tests COMMAND dx11_soft_particles_policy_tests)
 
 if(WIN32 AND MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)

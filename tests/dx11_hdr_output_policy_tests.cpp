@@ -351,7 +351,10 @@ namespace
         // pipeline composite reduces to the same scene + bloom, times exposure.
         // With them on, the pipeline writes the map itself from its final
         // composite (PSTonemapCompositeHdrMap); PSHighlightMap is the fallback.
-        CHECK(Contains(pipeline, "float3 hdr = max(scene.rgb, 0.0);"));
+        // The scene is clamped after the fog, not before: a fog-corrected sprite
+        // is negative until the fog adds the haze back (#1754).
+        CHECK(Contains(pipeline, "float3 hdr = scene.rgb;"));
+        CHECK(Contains(pipeline, "    hdr = max(hdr, 0.0);"));
         CHECK(Contains(pipeline, "hdr += max(bloom, 0.0) * bloomParams.z;"));
         CHECK(Contains(pipeline, "float expScale = bloomParams.w;"));
         CHECK(Contains(pipeline, "hdr *= expScale;"));
