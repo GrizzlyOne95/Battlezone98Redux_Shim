@@ -851,20 +851,6 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        __declspec(noinline) static bool GuardedWriteSlotValue(
-            void* slot, void* value)
-        {
-            __try
-            {
-                *static_cast<void**>(slot) = value;
-                return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
-
 
         __declspec(noinline) static bool GuardedMarkerEquals(
             const void* address, const char* expected, size_t len)
@@ -995,25 +981,19 @@ namespace BZROpenShim::RenderProfiles
             g_originalConfigFileLoad =
                 reinterpret_cast<FnConfigFileLoad>(expectedTarget);
 
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(slotAddress, sizeof(void*), PAGE_READWRITE,
-                                &oldProtect))
+            const IatPatch::SwapResult swap = IatPatch::SwapSlot(
+                static_cast<void**>(slotAddress),
+                reinterpret_cast<void*>(expectedTarget),
+                s_hookTrampolineForConfigFileLoad);
+            if (swap != IatPatch::SwapResult::Swapped)
             {
                 g_originalConfigFileLoad = nullptr;
                 return FailStartupBackendSeamArm(
-                    BackendSeamArmStatus::ProtectFailed);
-            }
-            const bool wrote = GuardedWriteSlotValue(
-                slotAddress, s_hookTrampolineForConfigFileLoad);
-            DWORD ignored = 0;
-            VirtualProtect(slotAddress, sizeof(void*), oldProtect, &ignored);
-            FlushInstructionCache(GetCurrentProcess(), slotAddress,
-                                  sizeof(void*));
-            if (!wrote)
-            {
-                g_originalConfigFileLoad = nullptr;
-                return FailStartupBackendSeamArm(
-                    BackendSeamArmStatus::SlotWriteFaulted);
+                    swap == IatPatch::SwapResult::ProtectFailed
+                        ? BackendSeamArmStatus::ProtectFailed
+                    : swap == IatPatch::SwapResult::Changed
+                        ? BackendSeamArmStatus::BindingMismatch
+                        : BackendSeamArmStatus::SlotWriteFaulted);
             }
 
             s_seamInstalled.store(true, std::memory_order_release);

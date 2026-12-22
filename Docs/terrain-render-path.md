@@ -573,10 +573,10 @@ The hooks are installed only after all of these checks pass:
   `E5E693960B95AD0D60733A3B688464A6C6CBA234E86950698F9C2BEA4ACFEB45`;
 - all required OGRE exports resolve;
 - Ogre's ACTIVE render system is positively identified as Direct3D11
-  (pointer identity of `Root::getRenderSystem()` against
-  `getRenderSystemByName("Direct3D11 Rendering Subsystem")`, polled for up to
-  120 s; `include/terrain_proxy_backend_gate.h`). Module presence is not
-  evidence: `RenderSystem_Direct3D11.dll` is loaded in `-renderer:dx9`
+  (the vtable of `Root::getRenderSystem()` lies in
+  `RenderSystem_Direct3D11.dll`, polled for up to 120 s;
+  `include/vtable_owner.h`, `include/terrain_proxy_backend_gate.h`).
+  Module presence is not evidence: `RenderSystem_Direct3D11.dll` is loaded in `-renderer:dx9`
   processes too, and dump 61904 showed the semantic upload reading a D3D9
   buffer through the D3D11 accessor and calling through a null vtable slot.
   DX9, OpenGL or no identification logs

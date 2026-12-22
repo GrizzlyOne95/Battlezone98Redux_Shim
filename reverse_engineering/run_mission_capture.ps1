@@ -32,7 +32,15 @@ param(
     # slot with -ProbeLua as crsetup.lua; -Mission/-MissionDir are then ignored.
     [string]$CRMission = '',
     # Allow an existing campaignReimagined_debug.cfg (CR #802); default refuses.
-    [switch]$AllowDebugCfg
+    [switch]$AllowDebugCfg,
+    # Extra runtime files to deploy and hash-restore, as 'source=relative\dest'
+    # (comma-separated), e.g. an edited shader:
+    # 'C:\wt\resources\renderer\enhanced\x.hlsl=openshim\renderer\enhanced\x.hlsl'.
+    # A dll swap alone tests the old on-disk shaders.
+    [string]$ExtraFiles = '',
+    # Written to the live-test lock, so a waiting session can see who holds it.
+    [string]$Purpose = 'a visual check',
+    [string]$Session = 'run_mission_capture.ps1'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
@@ -83,18 +91,23 @@ if ($CRMission) {
 } else {
     $files += @{ Src = $ProbeLua; Dst = (Join-Path (Join-Path $GameRoot $MissionDir) "$Mission.lua") }
 }
+foreach ($e in ($ExtraFiles -split ',' | Where-Object { $_ })) {
+    $src, $rel = $e -split '=', 2
+    if (-not $rel) { throw "bad -ExtraFiles entry: $e" }
+    $files += @{ Src = $src.Trim(); Dst = (Join-Path $GameRoot $rel.Trim()); Move = $true }
+}
 foreach ($p in @($gameExe) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
 
 $bak = Join-Path $out 'bak'; New-Item -ItemType Directory -Force -Path $bak | Out-Null
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
-$lockTaken = $false; $iniHash = $null; $deployed = @(); $gamePid = 0; $t0 = Get-Date
+$lockTaken = $false; $restoreFailed = @(); $iniHash = $null; $deployed = @(); $gamePid = 0; $t0 = Get-Date
 $iniPath = Join-Path $GameRoot 'openshim\openshim.ini'
 $bzLogger = Join-Path $GameRoot 'logs\BZLogger.txt'
 try {
     if (Get-Process battlezone98redux -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) }) { throw 'a game from this install is already running' }
     try { $fs = [IO.File]::Open($lock, 'CreateNew', 'Write', 'None') } catch { throw "live-test lock held: $(Get-Content -LiteralPath $lock -Raw -ErrorAction SilentlyContinue)" }
     $lockTaken = $true
-    try { $b = [Text.Encoding]::UTF8.GetBytes("task: frame capture $Mission ($Tag) for DX11 visual bugs #1612/#1613/#1606 | started: $(Get-Date -Format s) | session: OpenShim bug sweep takeover 2026-12-19 pid=$PID"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
+    try { $b = [Text.Encoding]::UTF8.GetBytes("task: frame capture $Mission ($Tag) for $Purpose | started: $(Get-Date -Format s) | session: $Session pid=$PID"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
 
     $env:BZR_FORCE_WINDOWED = '1'
     . (Join-Path $repoRoot 'reverse_engineering\BZRHarness.ps1')
@@ -155,6 +168,10 @@ try {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
         if (-not (Get-Process -Id $gamePid -ErrorAction SilentlyContinue)) { Write-Warning '[capture] game exited early'; break }
+        # Every requested frame written: nothing left to wait for (the probe may
+        # still be running, or the player dead on the end screen).
+        $want = ($frameList -split ',').Count
+        if (@(Get-ChildItem -LiteralPath (Join-Path $GameRoot 'logs') -Filter 'openshim_frame_*.png' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }).Count -ge $want) { Write-Host "[capture] all $want frames written"; Start-Sleep -Seconds 3; break }
         if ((Test-Path -LiteralPath $bzLogger) -and (Get-Item -LiteralPath $bzLogger).LastWriteTime -gt $t0 -and
             (Select-String -LiteralPath $bzLogger -Pattern $DonePattern -Quiet)) { Write-Host '[capture] probe finished'; Start-Sleep -Seconds 5; break }
     }
@@ -164,12 +181,14 @@ finally {
     foreach ($v in 'OPENSHIM_FRAME_CAPTURE', 'OPENSHIM_FRAME_CAPTURE_STEP_MS', 'OPENSHIM_FRAME_CAPTURE_SIZE') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
     foreach ($log in 'BZLogger.txt', 'openshim.log', 'BZOgreLogfile.log') { $s = Join-Path $GameRoot "logs\$log"; if (Test-Path -LiteralPath $s) { try { Copy-Item -LiteralPath $s -Destination (Join-Path $out $log) -Force } catch { } } }
     try { Get-ChildItem -LiteralPath (Join-Path $GameRoot 'logs') -Filter 'openshim_frame_*.png' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination (Join-Path $out $_.Name) -Force } } catch { Write-Warning "png move: $_" }
+    # A game that is still closing keeps its DLLs locked, and the restore would fail.
+    if ($gamePid) { Wait-Process -Id $gamePid -Timeout 30 -ErrorAction SilentlyContinue }
     foreach ($f in $deployed) {
         try {
             if ($f.Had -and $f.Move) { Remove-Item -LiteralPath $f.Dst -Force; Move-Item -LiteralPath $f.Bak -Destination $f.Dst -Force; Write-Host "[capture] restored $(Split-Path $f.Dst -Leaf) hashOk=$((Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash)" }
             elseif ($f.Had) { Copy-Item -LiteralPath $f.Bak -Destination $f.Dst -Force; Write-Host "[capture] restored $(Split-Path $f.Dst -Leaf) hashOk=$((Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash)" }
             else { Remove-Item -LiteralPath $f.Dst -Force }
-        } catch { Write-Warning "restore $($f.Dst): $_" }
+        } catch { $restoreFailed += $f.Dst; Write-Warning "restore $($f.Dst): $_" }
     }
     if ($iniHash) { try { Copy-Item -LiteralPath (Join-Path $bak 'openshim.ini.orig') -Destination $iniPath -Force; Write-Host "[capture] restored openshim.ini hashOk=$((Get-FileHash -LiteralPath $iniPath).Hash -eq $iniHash)" } catch { Write-Warning "ini restore: $_" } }
     try {
@@ -183,6 +202,7 @@ finally {
     try { $null = Restore-BZROgreConfig -GameRoot $GameRoot } catch { Write-Warning "ogre restore: $_" }
     if ($lockTaken) { try { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue } catch { } }
 }
+if ($restoreFailed) { Write-Error "NOT RESTORED (originals in $bak): $($restoreFailed -join ', ')" -ErrorAction Continue }
 $log = Join-Path $out 'BZLogger.txt'
 if (Test-Path -LiteralPath $log) {
     Write-Host '[capture] probe lines:'

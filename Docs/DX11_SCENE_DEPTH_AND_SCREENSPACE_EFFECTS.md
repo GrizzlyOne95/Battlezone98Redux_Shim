@@ -532,6 +532,41 @@ hard line where they cut into terrain, buildings or units.
   the sprites blend `alpha_blend` or `src_alpha one`, so scaling alpha fades
   both without darkening. Both depths are linearized with the same projection
   terms, so the fade does not depend on what `SV_Position.w` holds.
+- **Mod sprites use another shader.** The DX11 material compat layer
+  (`ogre_render_profile.cpp`, log line `[DX11COMPAT] ... path=family-remap`)
+  moves every material that uses `Effect_vertex`/`Effect_fragment` to
+  `OSE_Compat_Effect_*`, unless its name contains an excluded word such as
+  `sprite` or `hud`. Stock `sprite_a` stays; a mod's own explosion material
+  does not. `openshim_dx11_fixedfunc-sm4.hlsl` therefore holds the same input
+  and calls under `OSE_COMPAT_SPRITE_HOOKS`, and the patch for
+  `OSE_Compat_Effect_fragment` only puts that define and the helper block in
+  front of the source. It loads when the first mod sprite is drawn, so while a
+  declared shader is not loaded the check runs every 30 frames, not every 300.
+  Check the log for `OSE_Compat_Effect_fragment patched` before judging a mod
+  effect.
+- **Volumetric fog.** The composite fogs each pixel once, at the opaque depth
+  behind the sprite. With `VolumetricFog = 1` the patched shader therefore ends
+  with `oColor.rgb = OseSoftFog(...)`, which cancels that and leaves the fog at
+  the sprite's own depth: `(c * Ts + (Ss - Sb) * I) / Tb` for alpha-blended
+  sprites (#1754), `c * Ts / Tb` for additive ones (#1707). T is transmittance
+  and S in-scatter, at the sprite (s) and at the surface behind it (b), from
+  the previous frame's froxels. It is the last statement so that it works on
+  linear colour in CR's shader too. A render object listener reads each
+  pass's blend factors and depth write: `alpha_blend` gets the parameter
+  texture at t40 as well, additive gets t38 only, and a pass that writes depth
+  or has another blend gets neither and draws like stock (so it has no soft
+  depth fade either), because the composite already fogs it at its own depth.
+  Tb is limited to 1/16 when the result is positive, because bloom reads the
+  scene before the fog and would flare; a negative result (haze to remove) is
+  limited to 1/1024 only, or smoke stays hidden in front of dense fog.
+- **What the composite does for this.** Alpha-blended colours may be negative,
+  so it clamps after the fog, not before. `HdrHeatHaze` moves the scene lookup
+  by whole pixels while fog is on, and the fog depth moves with it. An
+  antialiased edge pixel of a near object over such smoke would still go
+  negative; it is fogged like its farthest neighbour instead.
+- **Not corrected.** `TerrainCullFade` and `SkyHorizonHaze` still follow the
+  surface behind the sprite, and the stock distance fog in `effect_fragment`
+  still runs, so far smoke gets both fogs.
 - **Unbound means stock.** With t37/t38 unbound, `Load` returns 0, the magic
   does not match and the fade is exactly 1. Sky backdrops (`ACHILLES.MAP` and
   the rest, which also use `Effect_fragment`), the glow scheme and HUD-group

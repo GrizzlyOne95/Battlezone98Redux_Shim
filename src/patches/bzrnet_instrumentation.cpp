@@ -1,6 +1,7 @@
 #include "bzrnet_instrumentation.h"
 #include "bzr_hooks.h"
 #include "d3d11_buffer_restore.h"
+#include "iat_patch.h"
 #include "json_escape.h"
 #include "bool_token.h"
 #include "bzrnet_protocol.h"
@@ -844,13 +845,17 @@ namespace
                             moduleLabel, dllName, specs[specIndex].name);
                         break;
                     }
-                    DWORD oldProtect = 0;
-                    if (!VirtualProtect(&t->u1.Function, sizeof(t->u1.Function), PAGE_READWRITE, &oldProtect)) break;
-                    t->u1.Function = reinterpret_cast<ULONG_PTR>(specs[specIndex].replacement);
-                    DWORD ignored = 0;
-                    VirtualProtect(&t->u1.Function, sizeof(t->u1.Function), oldProtect, &ignored);
-                    FlushInstructionCache(GetCurrentProcess(), &t->u1.Function, sizeof(t->u1.Function));
-                    if (specs[specIndex].previous && !*specs[specIndex].previous) *specs[specIndex].previous = prior;
+                    // Set before the swap: the hook calls through it once the slot is live.
+                    const bool publish = specs[specIndex].previous && !*specs[specIndex].previous;
+                    if (publish) *specs[specIndex].previous = prior;
+                    if (IatPatch::SwapSlot(reinterpret_cast<void**>(&t->u1.Function), reinterpret_cast<void*>(prior),
+                                           reinterpret_cast<void*>(specs[specIndex].replacement)) != IatPatch::SwapResult::Swapped)
+                    {
+                        if (publish) *specs[specIndex].previous = nullptr;
+                        LogShimA(LogLevel::Warn, "bzrnet", "[BZRNetTrace] %s %s could not write the import slot for %s; hook skipped",
+                                 moduleLabel, dllName, specs[specIndex].name);
+                        break;
+                    }
                     ++patched;
                     break;
                 }

@@ -19,6 +19,7 @@
 #include "render_profile_runtime.h"
 #include "legacy_terrain_wave_mask.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "backend_selection.h"
 #include "startup_backend_seam.h"
 #include "dx11_draw_guard_policy.h"
@@ -35,6 +36,7 @@
 #include "script_scheme_prune.h"
 #include "shim_log.h"
 #include "startup_preflight.h"
+#include "vtable_owner.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -48,6 +50,7 @@
 #include <cstring>
 #include <filesystem>
 #include <initializer_list>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -73,6 +76,8 @@ namespace BZROpenShim::RenderProfiles
         void __fastcall ViewportSetMaterialSchemeHookForward(void* viewport,
                                                              void* edx,
                                                              const std::string* scheme);
+
+        void ReplayMissedViewportSchemes();
 
         // ---- process state (guarded by s_stateLock) -----------------------
         SRWLOCK s_stateLock = SRWLOCK_INIT;
@@ -395,21 +400,6 @@ namespace BZROpenShim::RenderProfiles
         // argument names Ogre.cfg. Only then does the one-shot transport run.
 
 
-
-
-        __declspec(noinline) static bool GuardedWriteSlotValue(
-            void* slot, void* value)
-        {
-            __try
-            {
-                *static_cast<void**>(slot) = value;
-                return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
 
 
         // Loader-lock-bounded install: header/name/export/slot checks plus one
@@ -760,66 +750,34 @@ namespace BZROpenShim::RenderProfiles
 
         // ---- backend observation --------------------------------------------
 
-        using FnRsGetNameByName =
-            void* (__thiscall*)(void*, const std::string&);
-
-        // Built once on first use; lives here so the SEH core below holds no
-        // destructor-bearing objects.
-        const std::string& KnownRenderSystemName(int index)
-        {
-            static const std::string kNames[3] = {
-                "Direct3D11 Rendering Subsystem",
-                "Direct3D9 Rendering Subsystem",
-                "OpenGL Rendering Subsystem",
-            };
-            return kNames[index];
-        }
-
-        // Returns 0 = not ready, 1 = DX11, 2 = DX9, 3 = other/unknown,
-        // -1 = transient fault (retry).
-        __declspec(noinline) static int GuardedIdentifyActiveBackend(
+        // Returns the active render system, null when there is none yet, and
+        // sets faulted when Root could not be read.
+        __declspec(noinline) static void* GuardedGetActiveRenderSystem(
             FnRootGetSingletonPtr rootSingleton,
             FnRootGetRenderSystem getRenderSystem,
-            FnRsGetNameByName getRenderSystemByName)
+            bool& faulted)
         {
-            // No dynamic locals allowed in an SEH scope: KnownRenderSystemName
-            // hands back references to storage built elsewhere.
+            faulted = false;
             __try
             {
-                void* root = (rootSingleton != nullptr) ? rootSingleton() : nullptr;
-                if (root == nullptr || getRenderSystem == nullptr ||
-                    getRenderSystemByName == nullptr)
-                {
-                    return 0;
-                }
-                void* active = getRenderSystem(root);
-                if (active == nullptr)
-                {
-                    return 0;
-                }
-                // Identity comparison against the known render systems avoids
-                // RenderSystem::getName entirely: it is virtual and this build
-                // does not export it.
-                if (getRenderSystemByName(root, KnownRenderSystemName(0)) == active)
-                {
-                    return 1;
-                }
-                if (getRenderSystemByName(root, KnownRenderSystemName(1)) == active)
-                {
-                    return 2;
-                }
-                if (getRenderSystemByName(root, KnownRenderSystemName(2)) == active)
-                {
-                    return 3;
-                }
-                return 4;
+                void* root = rootSingleton();
+                return root != nullptr ? getRenderSystem(root) : nullptr;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                return -1;
+                faulted = true;
+                return nullptr;
             }
         }
 
+        // Returns 0 = not ready, 1 = DX11, 2 = DX9, 3 = OpenGL,
+        // 4 = unknown, -1 = transient fault (retry).
+        //
+        // Callable from any thread, also while the engine destroys Root at
+        // exit: getSingletonPtr and getRenderSystem only read a pointer, and
+        // the render system is identified by the DLL its vtable is in. Do not
+        // go back to Root::getRenderSystemByName: it makes a virtual call on
+        // every registered render system, and at exit some are already freed.
         int DetectActiveBackend()
         {
             // Deliberately NOT cached in function-local statics: this polls
@@ -847,29 +805,45 @@ namespace BZROpenShim::RenderProfiles
                          "observation: Root export resolved");
             }
             static FnRootGetRenderSystem getRenderSystem = nullptr;
-            static FnRsGetNameByName getRenderSystemByName = nullptr;
             if (getRenderSystem == nullptr)
             {
                 getRenderSystem =
                     ResolveOgreExport<FnRootGetRenderSystem>("?getRenderSystem@Root@Ogre@@QAEPAVRenderSystem@2@XZ");
-                getRenderSystemByName =
-                    ResolveOgreExport<FnRsGetNameByName>(
-                        "?getRenderSystemByName@Root@Ogre@@QAEPAVRenderSystem@2@"
-                        "ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
             }
-            if (getRenderSystem == nullptr || getRenderSystemByName == nullptr)
+            if (getRenderSystem == nullptr)
             {
                 static bool warned = false;
                 if (!warned)
                 {
                     warned = true;
                     LogShimA(LogLevel::Warn, kLogTag,
-                             "observation: Root render-system exports unresolved");
+                             "observation: Root::getRenderSystem export unresolved");
                 }
                 return 0;
             }
-            return GuardedIdentifyActiveBackend(
-                rootSingleton, getRenderSystem, getRenderSystemByName);
+            bool faulted = false;
+            void* active = GuardedGetActiveRenderSystem(rootSingleton, getRenderSystem, faulted);
+            if (active == nullptr)
+            {
+                return faulted ? -1 : 0;
+            }
+            static const char* const kOwners[] = {
+                "RenderSystem_Direct3D11.dll",
+                "RenderSystem_Direct3D9.dll",
+                "RenderSystem_GL.dll",
+                "OgreMain.dll",
+            };
+            switch (VtableOwner::Find(active, kOwners, std::size(kOwners)))
+            {
+            case 0: return 1;
+            case 1: return 2;
+            case 2: return 3;
+            case VtableOwner::Other: return 4;
+            case VtableOwner::Faulted: return -1;
+            // The base-class vtable (OgreMain) or no module at all: the object
+            // is being built or destroyed.
+            default: return 0;
+            }
         }
 
         unsigned __stdcall BackendObservationThread(void*)
@@ -2663,6 +2637,7 @@ namespace BZROpenShim::RenderProfiles
             if (group == "Modable")
             {
                 EnsureEnhancedResourceGroup();
+                ReplayMissedViewportSchemes();
             }
             s_originalInitialiseGroup(manager, group);
             // Materials in this group are now parsed; a reparse restores the
@@ -2689,25 +2664,20 @@ namespace BZROpenShim::RenderProfiles
                          "resource bootstrap import identity unavailable; viewport bootstrap retained");
                 return;
             }
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*),
-                                PAGE_READWRITE, &oldProtect))
-            {
-                return;
-            }
             // Set before the swap: the hook calls through it once the slot is live.
             s_originalInitialiseGroup = original;
-            void* previous = InterlockedCompareExchangePointer(
-                reinterpret_cast<void* volatile*>(slot),
-                reinterpret_cast<void*>(&InitialiseResourceGroupHook),
-                reinterpret_cast<void*>(original));
-            if (previous != reinterpret_cast<void*>(original))
+            const IatPatch::SwapResult swap = IatPatch::SwapSlot(
+                reinterpret_cast<void**>(slot),
+                reinterpret_cast<void*>(original),
+                reinterpret_cast<void*>(&InitialiseResourceGroupHook));
+            const bool installed = swap == IatPatch::SwapResult::Swapped;
+            if (!installed)
                 s_originalInitialiseGroup = nullptr;  // not installed; let a later call retry
-            DWORD ignored = 0;
-            VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*), oldProtect, &ignored);
-            LogShimA(previous == reinterpret_cast<void*>(original) ? LogLevel::Info : LogLevel::Warn,
+            LogShimA(installed ? LogLevel::Info : LogLevel::Warn,
                      kLogTag, "resource bootstrap before Modable parsing %s",
-                     previous == reinterpret_cast<void*>(original) ? "installed" : "skipped (import changed)");
+                     installed ? "installed"
+                     : swap == IatPatch::SwapResult::Changed ? "skipped (import changed)"
+                                                             : "skipped (import slot not writable)");
         }
 
         bool EnhancedResourcesAvailable()
@@ -5816,6 +5786,39 @@ namespace BZROpenShim::RenderProfiles
                 }
             }
             return count;
+        }
+
+        // The engine sets its viewport scheme once at graphics init and not
+        // again until the mission. When graphics init beats the patch thread,
+        // the takeover misses that call: no quality tier is recorded, so the
+        // import prune stays off while Modable parses and every material keeps
+        // all of its base's techniques (about 1.4 GB in a large mod, enough to
+        // run a 32-bit game out of memory). Pass the scheme each viewport
+        // already has through the hook. Runs on the engine thread, between
+        // parses, where the hook's own first call normally lands.
+        void ReplayMissedViewportSchemes()
+        {
+            if (s_seenTierMask.load(std::memory_order_acquire) != 0 ||
+                !s_schemeTakeoverInstalled.load(std::memory_order_acquire))
+            {
+                return;
+            }
+            void* viewports[8] = {};
+            const size_t count = CollectActiveViewports(viewports, 8);
+            size_t replayed = 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                std::string scheme;
+                if (ReadViewportScheme(viewports[i], scheme) && IsModernMaterialScheme(scheme))
+                {
+                    ViewportSetMaterialSchemeHookImpl(viewports[i], nullptr, &scheme);
+                    ++replayed;
+                }
+            }
+            LogShimA(LogLevel::Info, kLogTag,
+                     "scheme takeover missed the engine's first call; replayed %zu of %zu viewports "
+                     "before Modable parsing (tiers=0x%X)",
+                     replayed, count, s_seenTierMask.load(std::memory_order_acquire));
         }
     } // anonymous namespace
 

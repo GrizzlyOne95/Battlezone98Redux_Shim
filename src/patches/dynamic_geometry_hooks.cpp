@@ -37,6 +37,7 @@
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "ui_performance.h"
 #include "openshim_events.h"
 #include "player_kill_trace.h"
@@ -754,49 +755,22 @@ namespace BZROpenShim
         }
         if (profilerCollecting)
         {
-            static const uintptr_t kRenderQueueAddRenderableIatSlot = FindMainImageImportSlot(
-                "OgreMain.dll", "?addRenderable@RenderQueue@Ogre@@QAEXPAVRenderable@2@E@Z");
-            void* const currentAddRenderable = kRenderQueueAddRenderableIatSlot
-                ? *reinterpret_cast<void**>(kRenderQueueAddRenderableIatSlot)
-                : nullptr;
-            if (currentAddRenderable ==
-                reinterpret_cast<void*>(&DynamicGeometryAddRenderableHook))
-            {
-                // A repeated resolver pass keeps the original captured below.
-            }
-            else if (currentAddRenderable)
-            {
-                MEMORY_BASIC_INFORMATION targetInfo{};
-                const bool executableTarget =
-                    VirtualQuery(
-                        currentAddRenderable, &targetInfo, sizeof(targetInfo)) ==
-                        sizeof(targetInfo) &&
-                    targetInfo.State == MEM_COMMIT &&
-                    targetInfo.Type == MEM_IMAGE &&
-                    (targetInfo.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
-                    ((targetInfo.Protect & 0xFFu) == PAGE_EXECUTE ||
-                     (targetInfo.Protect & 0xFFu) == PAGE_EXECUTE_READ ||
-                     (targetInfo.Protect & 0xFFu) == PAGE_EXECUTE_READWRITE ||
-                     (targetInfo.Protect & 0xFFu) == PAGE_EXECUTE_WRITECOPY);
-                if (executableTarget)
-                {
-                    g_BzrFn_RenderQueueAddRenderable =
-                        reinterpret_cast<FnRenderQueueAddRenderable>(currentAddRenderable);
-                    if (!WritePointerValue(
-                            kRenderQueueAddRenderableIatSlot,
-                            reinterpret_cast<void*>(&DynamicGeometryAddRenderableHook)))
-                    {
-                        g_BzrFn_RenderQueueAddRenderable = nullptr;
-                    }
-                }
-            }
+            // A repeated resolver pass finds the hook in place and keeps the
+            // original captured the first time.
+            void** addRenderableSlot = nullptr;
+            IatPatch::PatchImport(
+                GetModuleHandleW(nullptr), "OgreMain.dll",
+                "?addRenderable@RenderQueue@Ogre@@QAEXPAVRenderable@2@E@Z",
+                reinterpret_cast<void*>(&DynamicGeometryAddRenderableHook),
+                reinterpret_cast<void**>(&g_BzrFn_RenderQueueAddRenderable),
+                &addRenderableSlot);
             if (g_BzrFn_RenderQueueAddRenderable)
             {
                 LogShimA(
                     LogLevel::Info,
                     "ogre-profile",
                     "[OgreProfile] installed DynamicGeometry addRenderable batch counter IAT=0x%08X original=0x%p",
-                    static_cast<unsigned>(kRenderQueueAddRenderableIatSlot),
+                    static_cast<unsigned>(reinterpret_cast<uintptr_t>(addRenderableSlot)),
                     reinterpret_cast<void*>(g_BzrFn_RenderQueueAddRenderable));
             }
             else

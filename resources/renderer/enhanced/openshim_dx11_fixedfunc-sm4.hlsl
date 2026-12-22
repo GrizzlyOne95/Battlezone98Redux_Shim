@@ -146,6 +146,13 @@ void fixedfunc_fragment(
     in float4 vColor : COLOR0,
     in float2 vTexCoord : TEXCOORD0,
     in float vDepth : TEXCOORD1,
+    // Mod sprites (Effect family) also get SoftParticles and the
+    // VolumetricFog sprite fog. dx11_soft_particles.cpp defines this and
+    // puts the two functions in front of this source; without it nothing
+    // changes. Keep the name in step with dx11_soft_particles_policy.h.
+#ifdef OSE_COMPAT_SPRITE_HOOKS
+    in float4 oseSoftPosition : SV_POSITION,
+#endif
 
     out float4 oColor : SV_TARGET
 )
@@ -154,25 +161,25 @@ void fixedfunc_fragment(
     // Lit vertex colour the texture stage combines with. Replace ignores it,
     // so replace ignores emissive too, as in fixed function.
 #ifdef COMPAT_LIGHTING_EMISSIVE
-    float3 lit = ApplyFfpEmissive(vColor.xyz, emissiveColour.xyz);
+    float3 lit = ApplyFfpEmissive(saturate(vColor.xyz), emissiveColour.xyz);
 #else
-    float3 lit = vColor.xyz;
+    float3 lit = saturate(vColor.xyz);
 #endif
     // colour_op only sets the colour combine; the policy binds add/replace
     // only to stages whose alpha op is the default texture * current.
 #if defined(COMPAT_OP_REPLACE)
     float3 albedo = tex.xyz;
-    float alpha = vColor.a * tex.a;
+    float alpha = saturate(vColor.a) * tex.a;
 #elif defined(COMPAT_OP_ADD)
     // Fixed-function stages clamp their result, so the sum saturates.
     float3 albedo = saturate(lit + tex.xyz);
-    float alpha = vColor.a * tex.a;
+    float alpha = saturate(vColor.a) * tex.a;
 #else
     // modulate (default) and alpha_blend share this path: albedo is the
     // product, alpha is the product. Scene blending state comes from the
     // cloned source pass, not from this shader.
     float3 albedo = lit * tex.xyz;
-    float alpha = vColor.a * tex.a;
+    float alpha = saturate(vColor.a) * tex.a;
 #endif
     // Ambient floor so unlit legacy content never goes pitch black the way
     // a missing light rig would. Matches the Enhanced payload's approach of
@@ -202,6 +209,10 @@ void fixedfunc_fragment(
 #endif
 
     oColor.a = alpha;
+#ifdef OSE_COMPAT_SPRITE_HOOKS
+    oColor.a *= OseSoftParticleFade(oseSoftPosition);
+    oColor.xyz = OseSoftFog(oColor.xyz, oseSoftPosition);
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -249,9 +260,9 @@ void fixedfunc_untextured_fragment(
 )
 {
 #ifdef COMPAT_LIGHTING_EMISSIVE
-    float3 lit = ApplyFfpEmissive(vColor.xyz, emissiveColour.xyz);
+    float3 lit = ApplyFfpEmissive(saturate(vColor.xyz), emissiveColour.xyz);
 #else
-    float3 lit = vColor.xyz;
+    float3 lit = saturate(vColor.xyz);
 #endif
     float3 albedo = lit;
     if (passNumber < 0.5)
@@ -346,12 +357,12 @@ void fixedfunc2_fragment(
 
     // Stage 0: modulate, against the lit colour.
 #ifdef COMPAT_LIGHTING_EMISSIVE
-    float3 lit = ApplyFfpEmissive(vColor.xyz, emissiveColour.xyz);
+    float3 lit = ApplyFfpEmissive(saturate(vColor.xyz), emissiveColour.xyz);
 #else
-    float3 lit = vColor.xyz;
+    float3 lit = saturate(vColor.xyz);
 #endif
     float3 current = lit * tex0.xyz;
-    float alpha = vColor.a * tex0.a;
+    float alpha = saturate(vColor.a) * tex0.a;
 
     // Stage 1.
 #if defined(COMPAT_OP1_ADD)
