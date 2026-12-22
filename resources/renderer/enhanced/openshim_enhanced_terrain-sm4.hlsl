@@ -2436,7 +2436,11 @@ void terrain_fragment(
     // programs unmodified.
     //
     // vColor.a is untouched: it is the terrain output alpha, not colour.
-    float3 vertexTint = vColor.xyz;
+    //
+    // The vertex colour is 0..1, but MSAA shades edge pixels outside the
+    // triangle, where it extrapolates without limit on a grazing crest. The
+    // FP16 target keeps that and bloom turns it into a white flash (#1613).
+    float3 vertexTint = saturate(vColor.xyz);
 #if OSE_LINEAR_LIGHT_ACTIVE
     vertexTint = srgb_to_linear(vertexTint);
 #endif

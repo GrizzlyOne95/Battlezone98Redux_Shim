@@ -22,6 +22,32 @@ namespace SoftParticles
     constexpr unsigned kParamsSlot = 38;
     constexpr unsigned kFroxelSlot = 39;
     constexpr unsigned kBoundSlots = 3; // t37..t39
+    // PS t40: the params texture again while an alpha-blended pass draws,
+    // unbound otherwise (the terrain's t40 is a vertex shader slot).
+    constexpr unsigned kAlphaBlendSlot = 40;
+    // Ogre::SceneBlendFactor values of `scene_blend alpha_blend`.
+    constexpr int kSbfSourceAlpha = 7;
+    constexpr int kSbfOneMinusSourceAlpha = 9;
+    constexpr int kSbfOne = 0;
+    // How the sprite shader treats a pass. None: the pass writes depth (the
+    // composite then fogs it at its own depth already) or its blend is not
+    // one the corrections hold for (opaque, modulate).
+    enum class SpriteBlend
+    {
+        None,
+        Additive,
+        Alpha,
+    };
+    constexpr SpriteBlend ClassifyBlend(int source, int dest, bool writesDepth)
+    {
+        if (writesDepth)
+            return SpriteBlend::None;
+        if (source == kSbfSourceAlpha && dest == kSbfOneMinusSourceAlpha)
+            return SpriteBlend::Alpha;
+        if (dest == kSbfOne || (source == kSbfOne && dest == kSbfOneMinusSourceAlpha))
+            return SpriteBlend::Additive;
+        return SpriteBlend::None;
+    }
     // PS s14: linear clamp for the froxel volume (Ogre binds one sampler per texture unit from s0 up; sprite passes have one or two).
     // Not s15: that is the Enhanced shadow comparison sampler (dx11_enhanced_shadow_pcf.cpp).
     constexpr unsigned kFroxelSamplerSlot = 14;
@@ -42,8 +68,7 @@ namespace SoftParticles
     // and the fade is exactly 1, so the patched shader draws like the stock one.
     constexpr char kHelperBlock[] =
         "// OSE_SOFT_PARTICLES: OpenShim [DX11Enhanced] SoftParticles and VolumetricFog.\n"
-        "// Unbound t37-t39 (any pass or group but the scene's sprites) give a fade\n"
-        "// and a fog scale of 1.\n"
+        "// Unbound t37-t40 (any pass or group but the scene's sprites): no change.\n"
         "Texture2D<float> oseSoftSceneDepth : register(t37);\n"
         "Texture2D<float4> oseSoftParams : register(t38);\n"
         "float OseSoftClipW(float d, float4 p) { return p.z * (p.y / (d * p.z - p.x)); }\n"
@@ -64,41 +89,66 @@ namespace SoftParticles
         "\treturn f * f * (3.0 - 2.0 * f);\n"
         "}\n"
         // VolumetricFog fogs the HDR scene once, in the composite, at the
-        // opaque depth behind each pixel, so a sprite gets the fog of the
-        // terrain behind it (#1707, #1606): far terrain behind a near geyser
-        // or laser dims the sprite, then fog is added over it. The composite
-        // multiplies the pixel by T(behind); scaling the sprite colour by
-        // T(sprite) / T(behind) leaves it fogged at its own depth. Exact for
-        // additive sprites; alpha-blended ones keep the background's
-        // in-scatter, as before. Sky behind: the composite does not
-        // attenuate, so the scale is T(sprite).
+        // opaque depth behind each pixel: pixel * T(behind) + S(behind). So a
+        // sprite gets the fog of the terrain behind it: far terrain dims a
+        // near geyser or laser (#1707, #1606) and lays its haze over near
+        // smoke, which then vanishes (#1754). The composite is linear in the
+        // pixel, so the sprite colour can cancel that and carry its own fog:
+        //   additive:      c * T(sprite) / T(behind)
+        //   alpha-blended: (c * T(sprite) + S(sprite) - S(behind)) / T(behind)
+        // The second can be negative; the composite clamps after its fog.
+        // Which one applies comes from t40, bound per draw (params again for
+        // alpha-blended; unbound = additive). "Behind" follows the composite:
+        // sky is not attenuated and gets 0.14 of the far slice, except next to
+        // geometry, where the farthest neighbour counts (#1706). The optional
+        // TerrainCullFade and SkyHorizonHaze blends are not undone.
         "Texture3D<float4> oseSoftFroxels : register(t39);\n"
+        "Texture2D<float4> oseSoftAlphaBlend : register(t40);\n"
         "SamplerState oseSoftFroxelSampler : register(s14);\n"
-        "float OseSoftFroxelT(float w, float4 f, float2 uv)\n"
+        "float4 OseSoftFroxel(float w, float4 f, float2 uv)\n"
         "{\n"
         "\tfloat slice = saturate(log2(max(w, f.x) * f.y) * f.z);\n"
-        "\treturn saturate(oseSoftFroxels.SampleLevel(oseSoftFroxelSampler, float3(uv, slice), 0).a);\n"
+        "\tfloat4 v = oseSoftFroxels.SampleLevel(oseSoftFroxelSampler, float3(uv, slice), 0);\n"
+        "\treturn float4(max(v.rgb, 0.0) * f.w, saturate(v.a));\n"
         "}\n"
-        "float OseSoftFogScale(float4 position)\n"
+        "float3 OseSoftFog(float3 colour, float4 position)\n"
         "{\n"
         "\tfloat4 p = oseSoftParams.Load(int3(0, 0, 0));\n"
         "\tfloat4 q = oseSoftParams.Load(int3(1, 0, 0));\n"
         "\tfloat4 f = oseSoftParams.Load(int3(2, 0, 0));\n"
         "\tif (q.y != 7.25 || !(f.w > 0.0) || !(q.z > 0.0) || !(q.w > 0.0))\n"
-        "\t\treturn 1.0;\n"
+        "\t\treturn colour;\n"
         "\tfloat particleW = OseSoftClipW(position.z, p);\n"
         "\tif (!(particleW > 0.0))\n"
-        "\t\treturn 1.0;\n"
+        "\t\treturn colour;\n"
         "\tfloat2 uv = position.xy / q.zw;\n"
-        "\tfloat scene = oseSoftSceneDepth.Load(int3(int2(position.xy), 0));\n"
-        "\tfloat behind = 1.0;\n"
+        "\tint2 pixel = int2(position.xy);\n"
+        "\tfloat scene = oseSoftSceneDepth.Load(int3(pixel, 0));\n"
+        "\tfloat sceneW = 0.0;\n"
         "\tif (abs(scene - q.x) > 1.0e-7)\n"
+        "\t\tsceneW = OseSoftClipW(scene, p);\n"
+        "\telse\n"
         "\t{\n"
-        "\t\tfloat sceneW = OseSoftClipW(scene, p);\n"
-        "\t\tif (sceneW > 0.0)\n"
-        "\t\t\tbehind = OseSoftFroxelT(sceneW, f, uv);\n"
+        "\t\tint2 last = int2(q.zw) - 1;\n"
+        "\t\t[unroll] for (int k = 0; k < 4; ++k)\n"
+        "\t\t{\n"
+        "\t\t\tint2 o = (k == 0) ? int2(1, 0) : (k == 1) ? int2(-1, 0) : (k == 2) ? int2(0, 1) : int2(0, -1);\n"
+        "\t\t\tfloat side = oseSoftSceneDepth.Load(int3(clamp(pixel + o, int2(0, 0), last), 0));\n"
+        "\t\t\tif (abs(side - q.x) > 1.0e-7)\n"
+        "\t\t\t\tsceneW = max(sceneW, OseSoftClipW(side, p));\n"
+        "\t\t}\n"
         "\t}\n"
-        "\treturn min(OseSoftFroxelT(particleW, f, uv) / max(behind, 0.0625), 16.0);\n"
+        "\tfloat4 own = OseSoftFroxel(particleW, f, uv);\n"
+        "\tfloat4 behind = OseSoftFroxel(sceneW > 0.0 ? sceneW : 1.0e9, f, uv);\n"
+        "\tif (!(sceneW > 0.0))\n"
+        "\t\tbehind = float4(behind.rgb * 0.14, 1.0);\n"
+        "\tfloat3 fogged = colour * own.a;\n"
+        "\tif (oseSoftAlphaBlend.Load(int3(1, 0, 0)).y == 7.25)\n"
+        "\t\tfogged += own.rgb - behind.rgb;\n"
+        // Haze still to be removed (negative) needs the full 1/T, or smoke stays
+        // hidden where the fog behind it is dense. A brighter result keeps the
+        // lower limit: bloom runs before the composite's fog and would flare.
+        "\treturn fogged / max(behind.a, fogged < 0.0 ? 0.0009765625 : 0.0625);\n"
         "}\n\n";
 
     constexpr char kFunctionAnchor[] = "void effect_fragment(";
@@ -107,10 +157,17 @@ namespace SoftParticles
     constexpr char kColorAnchor[] = "oColor = diffuseTex * vColor;";
     // Fade alpha only: the sprites blend alpha_blend or src_alpha/one
     // (sprites.material), so scaling alpha fades both without darkening.
-    // The fog scale goes on the colour.
     constexpr char kColorInsert[] =
-        "\n\toColor.a *= OseSoftParticleFade(oseSoftPosition);"
-        "\n\toColor.rgb *= OseSoftFogScale(oseSoftPosition);";
+        "\n\toColor.a *= OseSoftParticleFade(oseSoftPosition);";
+    // The fog goes on the final colour, at the end of the function: CR's
+    // shader decodes sRGB to linear there, and the composite's fog is linear.
+    constexpr char kFogInsert[] = "\toColor.rgb = OseSoftFog(oColor.rgb, oseSoftPosition);\n";
+
+    // The DX11 material compat layer moves mod sprites (any material whose
+    // name lacks "sprite") from Effect_fragment to OSE_Compat_Effect_fragment.
+    // That source is ours (openshim_dx11_fixedfunc-sm4.hlsl) and has the
+    // calls under this define, so its patch only goes in front of it.
+    constexpr char kCompatHook[] = "OSE_COMPAT_SPRITE_HOOKS";
 
     enum class PatchResult
     {
@@ -126,7 +183,8 @@ namespace SoftParticles
     }
 
     // Each anchor must occur exactly once, the output and colour anchors
-    // after the function anchor; anything else leaves the source alone.
+    // after the function anchor, and effect_fragment must be the last function
+    // (its closing brace is the file's last); anything else leaves the source alone.
     inline PatchResult PatchEffectFragmentSource(const std::string& source, std::string& out)
     {
         if (source.find(kMarker) != std::string::npos)
@@ -137,15 +195,32 @@ namespace SoftParticles
             !FindOnce(source, kColorAnchor, 0, color) || color < output)
             return PatchResult::AnchorMissing;
         const std::size_t colorEnd = color + sizeof(kColorAnchor) - 1;
+        const std::size_t close = source.rfind('}');
+        if (close == std::string::npos || close < colorEnd || source[close - 1] != '\n' ||
+            source.find("\n}", colorEnd) != close - 1)
+            return PatchResult::AnchorMissing;
         out.clear();
-        out.reserve(source.size() + sizeof(kHelperBlock) + sizeof(kOutputInsert) + sizeof(kColorInsert));
+        out.reserve(source.size() + sizeof(kHelperBlock) + sizeof(kOutputInsert) + sizeof(kColorInsert) +
+                    sizeof(kFogInsert));
         out.append(source, 0, function);
         out.append(kHelperBlock);
         out.append(source, function, output - function);
         out.append(kOutputInsert);
         out.append(source, output, colorEnd - output);
         out.append(kColorInsert);
-        out.append(source, colorEnd, std::string::npos);
+        out.append(source, colorEnd, close - colorEnd);
+        out.append(kFogInsert);
+        out.append(source, close, std::string::npos);
+        return PatchResult::Patched;
+    }
+
+    inline PatchResult PatchCompatSource(const std::string& source, std::string& out)
+    {
+        if (source.find(kMarker) != std::string::npos)
+            return PatchResult::AlreadyPatched;
+        if (source.find(kCompatHook) == std::string::npos)
+            return PatchResult::AnchorMissing; // resource file older than the DLL
+        out = std::string("#define ") + kCompatHook + " 1\n" + kHelperBlock + source;
         return PatchResult::Patched;
     }
 

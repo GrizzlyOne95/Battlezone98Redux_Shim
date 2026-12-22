@@ -24,6 +24,10 @@
 // at the start of every other pass, where the patched shader then draws
 // exactly like the stock one.
 //
+// Blend mode: the fog correction differs for alpha-blended and additive
+// sprites, which share one shader. A RenderObjectListener binds t40 before each
+// alpha-blended draw of those groups and unbinds it for the rest (#1754).
+//
 // Fails closed: a non-D3D11 renderer, a non-Enhanced profile, an unsupported
 // depth buffer or camera, or a shader that does not match the expected text
 // leaves the slots unbound or the shader stock, and logs one line why.
@@ -66,11 +70,16 @@ namespace BZROpenShim
         constexpr char kComponent[] = "dx11-soft-particles";
         constexpr char kIniSection[] = "DX11Enhanced";
         constexpr char kIniKey[] = "SoftParticles";
-        constexpr const char* kTargetPrograms[] = { "Effect_fragmentHLSL4", "CR_Effect_fragmentHLSL4" };
+        constexpr const char* kTargetPrograms[] = { "Effect_fragmentHLSL4", "CR_Effect_fragmentHLSL4",
+                                                    "OSE_Compat_Effect_fragment" };
+        constexpr size_t kCompatTarget = 2; // PatchCompatSource; the others PatchEffectFragmentSource
         constexpr size_t kTargetCount = sizeof(kTargetPrograms) / sizeof(kTargetPrograms[0]);
         constexpr char kProgramTarget[] = "ps_4_0";
         // Re-check the shaders this often (frames) besides each mission edge.
         constexpr unsigned kProgramCheckInterval = 300;
+        // While a declared shader is not loaded yet: the compat one loads
+        // when the first mod sprite is drawn, often mid-mission.
+        constexpr unsigned kUnloadedCheckInterval = 30;
 
         constexpr char kResolveShader[] = R"(
 Texture2DMS<float> depthInput : register(t0);
@@ -93,6 +102,9 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         using FnRenderSystemGetDevice = void*(__thiscall*)(void*);
         using FnDeviceGetImmediateContext = ID3D11DeviceContext*(__thiscall*)(void*);
         using FnRenderQueueListener = void(__thiscall*)(void*, void*);
+        using FnRenderObjectListener = void(__thiscall*)(void*, void*);
+        using FnPassBlendFactor = int(__thiscall*)(const void*);
+        using FnPassDepthWrite = bool(__thiscall*)(const void*);
         using FnViewportCamera = void*(__thiscall*)(void*);
         using FnRootFrameNumber = unsigned long(__thiscall*)(void*);
         using FnFrustumReflected = bool(__thiscall*)(void*);
@@ -125,6 +137,12 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             FnDeviceGetImmediateContext getContext = nullptr;
             FnRenderQueueListener addListener = nullptr;
             FnRenderQueueListener removeListener = nullptr;
+            // Optional: without all five, every sprite gets the additive fog correction.
+            FnRenderObjectListener addObjectListener = nullptr;
+            FnRenderObjectListener removeObjectListener = nullptr;
+            FnPassBlendFactor sourceBlend = nullptr;
+            FnPassBlendFactor destBlend = nullptr;
+            FnPassDepthWrite depthWrite = nullptr;
             FnManagerSingleton programManager = nullptr;
             FnGetProgramByName getProgramByName = nullptr;
             FnGetSource getSource = nullptr;
@@ -187,6 +205,9 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         void* g_RegisteredSceneManager = nullptr;
         bool g_ListenerFailed = false;
         bool g_Bound = false;
+        // What t38/t40 are bound for right now; Additive is what Bind() sets.
+        Soft::SpriteBlend g_BoundBlend = Soft::SpriteBlend::Additive;
+        bool g_LoggedAlphaBlend = false;
         // Set while the scene pass is between group 50 and the screen-space
         // groups, so a nested pass that unbinds can be undone.
         bool g_SceneSpritesActive = false;
@@ -197,6 +218,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         bool g_PassStack[kMaxPassDepth] = {};
         unsigned g_PassDepth = 0;
         unsigned g_FramesSinceProgramCheck = 0;
+        bool g_ProgramAwaitingLoad = false;
         bool g_ProgramFailed[kTargetCount] = {};
         bool g_ProgramPatchLogged[kTargetCount] = {};
         bool g_LoggedBound = false;
@@ -290,6 +312,15 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             o.gpuProgramManager = reinterpret_cast<FnManagerSingleton>(proc("?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ"));
             o.removeMicrocode = reinterpret_cast<FnRemoveMicrocode>(
                 proc("?removeMicrocodeFromCache@GpuProgramManager@Ogre@@UAEXABV" OS_STR "@Z"));
+            o.addObjectListener = reinterpret_cast<FnRenderObjectListener>(
+                proc("?addRenderObjectListener@SceneManager@Ogre@@UAEXPAVRenderObjectListener@2@@Z"));
+            o.removeObjectListener = reinterpret_cast<FnRenderObjectListener>(
+                proc("?removeRenderObjectListener@SceneManager@Ogre@@UAEXPAVRenderObjectListener@2@@Z"));
+            o.sourceBlend = reinterpret_cast<FnPassBlendFactor>(
+                proc("?getSourceBlendFactor@Pass@Ogre@@QBE?AW4SceneBlendFactor@2@XZ"));
+            o.destBlend = reinterpret_cast<FnPassBlendFactor>(
+                proc("?getDestBlendFactor@Pass@Ogre@@QBE?AW4SceneBlendFactor@2@XZ"));
+            o.depthWrite = reinterpret_cast<FnPassDepthWrite>(proc("?getDepthWriteEnabled@Pass@Ogre@@QBE_NXZ"));
             g_ApiAvailable = o.root && o.renderSystem && o.currentViewport && o.viewportCamera && o.nextFrameNumber &&
                              o.isReflected && o.addListener && o.removeListener && o.getDevice && o.getContext &&
                              o.programManager && o.getProgramByName && o.getSource && o.setSource &&
@@ -336,12 +367,16 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             // the stock name. Not loaded yet: the next re-check gets it.
             if (!program.rep || !g_Ogre.isLoaded(program.rep))
             {
+                if (program.rep)
+                    g_ProgramAwaitingLoad = true;
                 Release(program);
                 return; // not declared (CR's program without CR) or not loaded yet
             }
             const std::string stock = g_Ogre.getSource(program.rep);
             std::string patched;
-            const Soft::PatchResult result = Soft::PatchEffectFragmentSource(stock, patched);
+            const Soft::PatchResult result = index == kCompatTarget
+                ? Soft::PatchCompatSource(stock, patched)
+                : Soft::PatchEffectFragmentSource(stock, patched);
             if (result != Soft::PatchResult::Patched)
             {
                 if (result == Soft::PatchResult::AnchorMissing && !g_ProgramPatchLogged[index])
@@ -387,6 +422,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
 
         void PatchPrograms()
         {
+            g_ProgramAwaitingLoad = false;
             for (size_t i = 0; i < kTargetCount; ++i)
             {
                 if (g_ProgramFailed[i])
@@ -421,10 +457,24 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             }
         }
 
+        void SetSpriteBlend(ID3D11DeviceContext* context, Soft::SpriteBlend blend)
+        {
+            if (!context || blend == g_BoundBlend)
+                return;
+            // No parameters at t38: the shader draws like the stock one.
+            ID3D11ShaderResourceView* params = g_Runtime.paramsSrv.Get();
+            ID3D11ShaderResourceView* main = blend != Soft::SpriteBlend::None ? params : nullptr;
+            ID3D11ShaderResourceView* alpha = blend == Soft::SpriteBlend::Alpha ? params : nullptr;
+            context->PSSetShaderResources(Soft::kParamsSlot, 1, &main);
+            context->PSSetShaderResources(Soft::kAlphaBlendSlot, 1, &alpha);
+            g_BoundBlend = blend;
+        }
+
         void Unbind(ID3D11DeviceContext* context)
         {
             if (!g_Bound || !context)
                 return;
+            SetSpriteBlend(context, Soft::SpriteBlend::Additive);
             ID3D11ShaderResourceView* nulls[Soft::kBoundSlots] = {};
             context->PSSetShaderResources(Soft::kDepthSlot, Soft::kBoundSlots, nulls);
             ID3D11SamplerState* noSampler = nullptr;
@@ -469,12 +519,14 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             {
                 g_Runtime.Reset();
                 g_Bound = false;
+                g_BoundBlend = Soft::SpriteBlend::Additive;
                 return false;
             }
             if (g_Runtime.device.Get() == device.Get() && g_Runtime.context.Get() == context)
                 return !g_Runtime.failed;
             g_Runtime.Reset();
             g_Bound = false;
+            g_BoundBlend = Soft::SpriteBlend::Additive;
             g_Runtime.device = device;
             g_Runtime.context = context;
             D3D11_TEXTURE2D_DESC desc{};
@@ -805,6 +857,41 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         };
         SceneListener g_Listener;
 
+        Soft::SpriteBlend BlendOf(const void* pass)
+        {
+            return pass ? Soft::ClassifyBlend(g_Ogre.sourceBlend(pass), g_Ogre.destBlend(pass), g_Ogre.depthWrite(pass))
+                        : Soft::SpriteBlend::None;
+        }
+
+        // Ogre::RenderObjectListener: raised before each renderable's draw
+        // with the pass in use.
+        class ObjectListener
+        {
+        public:
+            virtual ~ObjectListener() = default;
+            virtual void notifyRenderSingleObject(void*, const void* pass, const void*, const void*, bool)
+            {
+                if (!g_Bound || !g_InScenePass)
+                    return;
+                const Soft::SpriteBlend blend = BlendOf(pass);
+                if (blend == g_BoundBlend)
+                    return;
+                SetSpriteBlend(QueryContextGuarded(), blend);
+                if (g_BoundBlend == Soft::SpriteBlend::Alpha && !g_LoggedAlphaBlend)
+                {
+                    g_LoggedAlphaBlend = true;
+                    LogShimA(LogLevel::Info, kComponent, "[SOFTPART] alpha-blended sprites get their own fog (t40)");
+                }
+            }
+        };
+        ObjectListener g_ObjectListener;
+
+        bool ObjectListenerAvailable()
+        {
+            return g_Ogre.addObjectListener && g_Ogre.removeObjectListener && g_Ogre.sourceBlend && g_Ogre.destBlend &&
+                   g_Ogre.depthWrite;
+        }
+
         void SceneListener::preRenderQueues()
         {
             // Always pushed, so postRenderQueues can always pop.
@@ -867,6 +954,8 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             __try
             {
                 g_Ogre.removeListener(sceneManager, &g_Listener);
+                if (ObjectListenerAvailable())
+                    g_Ogre.removeObjectListener(sceneManager, &g_ObjectListener);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -878,6 +967,8 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             __try
             {
                 g_Ogre.addListener(sceneManager, &g_Listener);
+                if (ObjectListenerAvailable())
+                    g_Ogre.addObjectListener(sceneManager, &g_ObjectListener);
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -966,7 +1057,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
     {
         if (!PassAllowed())
             return;
-        if (++g_FramesSinceProgramCheck >= kProgramCheckInterval)
+        if (++g_FramesSinceProgramCheck >= (g_ProgramAwaitingLoad ? kUnloadedCheckInterval : kProgramCheckInterval))
             g_ProgramCheckDue.store(true, std::memory_order_release);
         if (!g_ProgramCheckDue.load(std::memory_order_acquire) || !BackendReady())
             return;
@@ -1011,6 +1102,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         // Ogre may already be gone: release only, no context calls.
         g_Runtime.Reset();
         g_Bound = false;
+        g_BoundBlend = Soft::SpriteBlend::Additive;
         g_Compile = nullptr;
         if (g_CompilerModule)
         {

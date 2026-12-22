@@ -50,7 +50,7 @@ void terrain_fragment(
 	oColor.xyz = lerp(oColor.xyz, fogColour.xyz, fogValue);
 
 	// output alpha
-	oColor.a = vColor.a;
+	oColor.a = saturate(vColor.a);
 
 #ifdef LOGDEPTH_ENABLE
 	// logarithmic depth
