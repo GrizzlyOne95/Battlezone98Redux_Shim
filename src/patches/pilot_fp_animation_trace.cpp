@@ -1,5 +1,6 @@
 #include "pilot_fp_animation_trace.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "diagnostic_switch.h"
 #include "trace_introspection.h"
 #include "engine_globals.h"
@@ -972,20 +973,6 @@ namespace BZROpenShim
             return true;
         }
 
-        bool WritePointer(void** slot, void* value)
-        {
-            if (!slot)
-                return false;
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect))
-                return false;
-            *slot = value;
-            DWORD ignored = 0;
-            VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
-            FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
-            return true;
-        }
-
         size_t PatchDirectCallsInModule(HMODULE module, void* target, void* replacement, const char* label)
         {
             if (!module || !target || !replacement)
@@ -1064,7 +1051,7 @@ namespace BZROpenShim
                     void** slot = reinterpret_cast<void**>(&thunk->u1.Function);
                     if (*slot != target)
                         continue;
-                    if (!WritePointer(slot, replacement))
+                    if (IatPatch::SwapSlot(slot, target, replacement) != IatPatch::SwapResult::Swapped)
                         continue;
                     ++patched;
                 }

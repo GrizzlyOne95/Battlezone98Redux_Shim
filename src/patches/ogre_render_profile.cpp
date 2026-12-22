@@ -19,6 +19,7 @@
 #include "render_profile_runtime.h"
 #include "legacy_terrain_wave_mask.h"
 #include "hook_engine.h"
+#include "iat_patch.h"
 #include "backend_selection.h"
 #include "startup_backend_seam.h"
 #include "dx11_draw_guard_policy.h"
@@ -395,21 +396,6 @@ namespace BZROpenShim::RenderProfiles
         // argument names Ogre.cfg. Only then does the one-shot transport run.
 
 
-
-
-        __declspec(noinline) static bool GuardedWriteSlotValue(
-            void* slot, void* value)
-        {
-            __try
-            {
-                *static_cast<void**>(slot) = value;
-                return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
 
 
         // Loader-lock-bounded install: header/name/export/slot checks plus one
@@ -2689,25 +2675,20 @@ namespace BZROpenShim::RenderProfiles
                          "resource bootstrap import identity unavailable; viewport bootstrap retained");
                 return;
             }
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*),
-                                PAGE_READWRITE, &oldProtect))
-            {
-                return;
-            }
             // Set before the swap: the hook calls through it once the slot is live.
             s_originalInitialiseGroup = original;
-            void* previous = InterlockedCompareExchangePointer(
-                reinterpret_cast<void* volatile*>(slot),
-                reinterpret_cast<void*>(&InitialiseResourceGroupHook),
-                reinterpret_cast<void*>(original));
-            if (previous != reinterpret_cast<void*>(original))
+            const IatPatch::SwapResult swap = IatPatch::SwapSlot(
+                reinterpret_cast<void**>(slot),
+                reinterpret_cast<void*>(original),
+                reinterpret_cast<void*>(&InitialiseResourceGroupHook));
+            const bool installed = swap == IatPatch::SwapResult::Swapped;
+            if (!installed)
                 s_originalInitialiseGroup = nullptr;  // not installed; let a later call retry
-            DWORD ignored = 0;
-            VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*), oldProtect, &ignored);
-            LogShimA(previous == reinterpret_cast<void*>(original) ? LogLevel::Info : LogLevel::Warn,
+            LogShimA(installed ? LogLevel::Info : LogLevel::Warn,
                      kLogTag, "resource bootstrap before Modable parsing %s",
-                     previous == reinterpret_cast<void*>(original) ? "installed" : "skipped (import changed)");
+                     installed ? "installed"
+                     : swap == IatPatch::SwapResult::Changed ? "skipped (import changed)"
+                                                             : "skipped (import slot not writable)");
         }
 
         bool EnhancedResourcesAvailable()
