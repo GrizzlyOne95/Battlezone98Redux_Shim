@@ -56,6 +56,15 @@ namespace BZROpenShim
             constexpr size_t kClassSig = 0x14;
             constexpr uint32_t kSigRecycler = 0x52435943u;  // 'RCYC'
             constexpr uint32_t kSigFactory = 0x46414354u;   // 'FACT'
+            constexpr uint32_t kSigScavenger = 0x53434156u; // 'SCAV'
+            constexpr uint32_t kSigScrap = 0x53435250u;     // 'SCRP'
+            // GameObject "seen" team mask (bit = team). RecycleTask's scrap scan
+            // (0x005B6580, test at 0x005B6768) takes only scrap whose bit for the
+            // scavenger's team is set; only the radar sweeps set it.
+            constexpr size_t kObjSeenMask = 0x190;
+            constexpr size_t kTeamCurScrap = 0x16C;         // xor 0x33333333
+            constexpr uint32_t kTeamCurScrapXor = 0x33333333u;
+            constexpr size_t kTeamMaxScrap = 0x170;
             constexpr size_t kOdfNameMax = 8;
 
             constexpr int kPlayerTeam = 1;
@@ -169,6 +178,8 @@ namespace BZROpenShim
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
             uintptr_t g_AiTeamTable = 0;
+            uintptr_t g_TeamPointers = 0;       // Team* [16]; 0 = no scrap scouting
+            SkirmishPolicy::ScrapScout g_Scout, g_Scout2;
             // Producer deploy state (rts_build_queue.cpp kDeployStateOffset): 2 deployed.
             constexpr size_t kObjDeployState = 0x228;
 
@@ -1302,6 +1313,92 @@ namespace BZROpenShim
                 }
             }
 
+            // ---- scrap scouting (SkirmishPolicy::ScrapScout) --------------------
+
+            bool ReadTeamScrap(int team, int& scrap, int& cap)
+            {
+                __try
+                {
+                    const uintptr_t obj = reinterpret_cast<const uintptr_t*>(g_TeamPointers)[team];
+                    if (!obj)
+                        return false;
+                    scrap = static_cast<int>(*reinterpret_cast<const uint32_t*>(obj + kTeamCurScrap) ^ kTeamCurScrapXor);
+                    cap = *reinterpret_cast<const int*>(obj + kTeamMaxScrap);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool ReadSeenMask(void* object, uint32_t& mask)
+            {
+                __try
+                {
+                    mask = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(object) + kObjSeenMask);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool MarkSeen(void* object, uint32_t teamBit)
+            {
+                __try
+                {
+                    *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(object) + kObjSeenMask) |= teamBit;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void ScoutScrap(int team, SkirmishPolicy::ScrapScout& scout)
+            {
+                if (!g_TeamPointers || !g_GetGameTime)
+                    return;
+                int scrap = 0, cap = 0;
+                if (!ReadTeamScrap(team, scrap, cap))
+                    return;
+                scout.BeginPass(SafeGameTime(), scrap >= cap);
+                ObjectView parked;
+                ForEachObject([&](const ObjectView& v) {
+                    if (v.team == team && v.sig == kSigScavenger &&
+                        scout.Observe(reinterpret_cast<uintptr_t>(v.object), v.posit[0], v.posit[2]) && !parked.object)
+                        parked = v;
+                });
+                scout.EndPass();
+                if (!scout.ShouldReveal(parked.object != nullptr))
+                    return;
+
+                const uint32_t teamBit = 1u << team;
+                SkirmishPolicy::NearestScrap nearest;
+                unsigned unseen = 0;
+                ForEachObject([&](const ObjectView& v) {
+                    uint32_t mask = 0;
+                    if (v.sig != kSigScrap || !ReadSeenMask(v.object, mask) || (mask & teamBit))
+                        return;
+                    ++unseen;
+                    const double dx = v.posit[0] - parked.posit[0], dz = v.posit[2] - parked.posit[2];
+                    nearest.Offer(v.object, dx * dx + dz * dz);
+                });
+                scout.Revealed();
+                unsigned shown = 0;
+                for (size_t i = 0; i < nearest.Count(); ++i)
+                    if (MarkSeen(nearest.Object(i), teamBit))
+                        ++shown;
+                if (shown)
+                    LogShimA(LogLevel::Info, kComponent,
+                             "team %d scavenger parked with scrap %d of %d: showed it %u of %u unseen scrap, %.0f to %.0f m away",
+                             team, scrap, cap, shown, unseen, std::sqrt(nearest.DistSq(0)),
+                             std::sqrt(nearest.DistSq(nearest.Count() - 1)));
+            }
+
             // Every 30 s: what each side has, so a log shows whether the AI
             // plan is building (cockpit frames cannot).
             void LogStatus(ULONGLONG now)
@@ -1794,6 +1891,8 @@ namespace BZROpenShim
                     g_PeakPlayer = g_PeakAi = g_PeakAi2 = 0;
                     g_Ai2Active = g_Ai2DeployHandled = g_SeenAi2Producer = false;
                     g_PlayerProducersNow = 0;
+                    g_Scout.Clear();
+                    g_Scout2.Clear();
                     g_RespawnDueMs = 0;
                     g_Respawns = 0;
                     g_RespawnFailures = 0;
@@ -1887,7 +1986,12 @@ namespace BZROpenShim
                     }
                     CheckEnd(now);
                     if (g_Phase == Phase::Spawned)
+                    {
                         RespawnTick(now);
+                        ScoutScrap(g_Config.aiTeam, g_Scout);
+                        if (g_Ai2Active)
+                            ScoutScrap(g_Config.ai2Team, g_Scout2);
+                    }
                     break;
                 default:
                     break;
@@ -1962,6 +2066,12 @@ namespace BZROpenShim
                     g_Ally = reinterpret_cast<FnAlly>(ally);
                 else
                     LogShimA(LogLevel::Warn, kComponent, "Ally not bound: a second AI has no alliances");
+                uint32_t teamPointers = 0;
+                const HookEngine::EngineRow teamRows[] = { { "TeamPointerTable", &teamPointers } };
+                if (HookEngine::BindEngineRows("SkirmishScrapScout", teamRows))
+                    g_TeamPointers = teamPointers;
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "TeamPointerTable not bound: AI scavengers find only scrap they have seen");
                 const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
                 if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
                     g_AddObjective = reinterpret_cast<FnAddObjective>(addObjective);
@@ -1995,7 +2105,7 @@ namespace BZROpenShim
                 if (HookEngine::BindEngineRows("SkirmishGameTime", timeRows))
                     g_GetGameTime = reinterpret_cast<FnGetGameTime>(gameTime);
                 else
-                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief");
+                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief, no scrap scouting for the AI");
             }
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;
