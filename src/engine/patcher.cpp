@@ -1982,9 +1982,7 @@ namespace BZROpenShim
         SetAppliedPatchCount(app); SetPatchingComplete(true);
         TestInitDelayPoint("PostApply");
         InstallBriefingAssetOverrides();
-        if (ShouldEnableOgreMaterialCollisionGuard()) {
-            InstallOgreMaterialCollisionGuard();
-        }
+        InstallOgreMaterialCollisionGuard(ShouldEnableOgreMaterialCollisionGuard());
         RetryDeferredRuntimeHooks();
         if (!AreInputBindingUiHooksInstalled() || !AreRequiredDeferredRuntimeHooksInstalled()) {
             // Steam's executable code pages do not all settle at once, so keep
