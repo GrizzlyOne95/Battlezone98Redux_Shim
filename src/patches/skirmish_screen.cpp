@@ -78,7 +78,7 @@ namespace BZROpenShim
             const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
             const Shell::Rect kShipBox{ 800.0f, 488.0f, 472.0f, 340.0f };
             constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
-            constexpr float kRowX = 184.0f, kRowY = 288.0f, kRowPitch = 58.0f, kRowH = 50.0f;
+            constexpr float kRowX = 184.0f, kRowY = 284.0f, kRowPitch = 52.0f, kRowH = 48.0f;
             constexpr float kLabelW = 236.0f, kArrowW = 56.0f, kValueW = 200.0f, kGap = 8.0f;
             constexpr float kPrevX = kRowX + kLabelW + kGap;
             constexpr float kValueX = kPrevX + kArrowW + kGap;
@@ -167,6 +167,7 @@ namespace BZROpenShim
                 RowAi,
                 RowAiDiff,
                 RowMode,
+                RowWreckers,
                 RowScrap,
                 RowAi2,
                 RowAi2Faction,
@@ -197,6 +198,7 @@ namespace BZROpenShim
                 int mode = 1;
                 int plan = 0;
                 int scrap = 1;
+                bool wreckers = true;         // [Skirmish] AiWreckers
                 int ship = 0;                 // 0 = map default, else index into `ships` + 1
                 std::vector<std::string> plans;
                 // Stock lists plus any ini value they do not hold, kept as an
@@ -568,6 +570,8 @@ namespace BZROpenShim
                 for (int i = 0; i < kAi2Count; ++i)
                     if (_stricmp(ai2.c_str(), kAi2Keys[i]) == 0)
                         s.ai2 = i;
+                const std::string wreckers = IniString("AiWreckers");
+                s.wreckers = wreckers.empty() || atoi(wreckers.c_str()) != 0;
                 const std::string mode = IniString("AiMode");
                 for (int i = 0; i < kModeCount; ++i)
                     if (_stricmp(mode.c_str(), kModes[i].key) == 0)
@@ -665,6 +669,12 @@ namespace BZROpenShim
                                         : ShimText("openshim_ui:skirmish_ai2_off", "Off");
                 case RowAi2Faction: return s.ai2 == 0 ? std::string("-") : std::string(s.factions[s.ai2Faction].name);
                 case RowAi2Diff: return s.ai2 == 0 ? std::string("-") : std::string(DiffLabel(s.ai2Diff));
+                case RowWreckers:
+                    // Only CR's aiCore builds wreckers; the plans have none.
+                    if (s.mode == 0 || !AiCoreAvailable())
+                        return "-";
+                    return s.wreckers ? ShimText("openshim_ui:skirmish_wreckers_on", "On")
+                                      : ShimText("openshim_ui:skirmish_wreckers_off", "Off");
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -800,7 +810,14 @@ namespace BZROpenShim
                     RefreshRow(RowShip);
                     break;
                 case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
-                case RowMode: s.mode = Wrap(s.mode, step, kModeCount); break;
+                case RowMode:
+                    s.mode = Wrap(s.mode, step, kModeCount);
+                    RefreshRow(RowWreckers);
+                    break;
+                case RowWreckers:
+                    if (s.mode != 0 && AiCoreAvailable())
+                        s.wreckers = !s.wreckers;
+                    break;
                 case RowAiDiff: s.aiDiff = Wrap(s.aiDiff, step, kDiffCount); break;
                 case RowAi2:
                     s.ai2 = Wrap(s.ai2, step, kAi2Count);
@@ -876,6 +893,7 @@ namespace BZROpenShim
                     { "Skirmish", "Ai2Recycler", s.factions[s.ai2Faction].recycler },
                     { "Skirmish", "Ai2Difficulty", ai2Diff.c_str() },
                     { "Skirmish", "AiMode", kModes[s.mode].key },
+                    { "Skirmish", "AiWreckers", s.wreckers ? "1" : "0" },
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
                     { "Skirmish", "PlayerShip", ship },
@@ -916,6 +934,7 @@ namespace BZROpenShim
                 case RowAi2: return ShimText("openshim_ui:skirmish_row_ai2", "Second AI");
                 case RowAi2Faction: return ShimText("openshim_ui:skirmish_row_ai2_faction", "Second AI faction");
                 case RowAi2Diff: return ShimText("openshim_ui:skirmish_row_ai2_diff", "Second AI difficulty");
+                case RowWreckers: return ShimText("openshim_ui:skirmish_row_wreckers", "AI wreckers");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
@@ -1001,6 +1020,7 @@ namespace BZROpenShim
                 BuildRow<RowAi>(c);
                 BuildRow<RowAiDiff>(c);
                 BuildRow<RowMode>(c);
+                BuildRow<RowWreckers>(c);
                 BuildRow<RowScrap>(c);
                 BuildRow<RowAi2>(c);
                 BuildRow<RowAi2Faction>(c);

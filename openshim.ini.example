@@ -2699,6 +2699,13 @@ PlayerShip =
 ; Accepted: aip, units, full. Default: units.
 AiMode = units
 
+; Whether an AI run by aiCore (AiMode units or full) may build Day Wreckers:
+; the timed wrecker aimed at an enemy base, and the Armory that drives to your
+; base and sets off three of its own. 0 = never. The AiPlan plans build none.
+; Needs a Campaign Reimagined version that reads this key.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+AiWreckers = 1
+
 ; AI difficulty: scales the AI's start scrap (Very Easy x0.5, Easy x0.75,
 ; Normal x1, Hard x1.5, Very Hard x2); CR's aiCore reads it too.
 ; Accepted: -1 = the game difficulty, 0..4 = Very Easy .. Very Hard. Default: -1.
