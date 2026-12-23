@@ -111,6 +111,12 @@
 # Normal startup line of the Galaxy resend guard. Only its description contains the word "crash";
 # its failure lines are not covered by this rule.
 *openshim.log :: \[INFO\] \[resolve\] \[ADDR\] Galaxy resend guard bound GalaxyResend\w+ at Galaxy\.dll\+0x
+# A code write waits for Windows to suspend every other thread; on a busy PC that wait alone can pass the
+# 100 ms report limit. Measured 2026-12-22 in eight short runs with every hold logged (Galaxy guard on in
+# four, off in four): none reached 100 ms; 0 of 3880 holds passed 20 ms on a calm PC, 7 of 32 did (up to
+# 52 ms, guard off) with the processor queue long. Only waits of 100-299 ms with under 10 ms spent in the
+# write itself are known; a wait of 300 ms or more, or a slow write, still fails the run.
+*openshim.log :: \[WARN\] \[PATCH\] \[SLOWHOLD\] (write|batch) site=0x[0-9A-F]+ threads=\d+ suspendMs=[12]\d\d\.\d heldMs=\d\.\d 
 
 # Weapon presentation start-up notice (weapon_presentation_native.cpp:1419):
 # printed at Warn whenever MuzzleFlash or MeshRecoil is on, to say only the
