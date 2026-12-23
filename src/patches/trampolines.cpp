@@ -13,6 +13,7 @@
 #include "patcher.h"
 #include "scroll_helper.h"
 #include "bzr_hooks.h"
+#include "bzr_options_ui.h"
 #include <Windows.h>
 #include <algorithm>
 #include <cctype>
@@ -279,7 +280,7 @@ namespace
     };
 
     static OgreMaterialCollisionListener g_OgreMaterialCollisionListener;
-    static volatile long g_OgreMaterialCollisionInstallerStarted = 0;
+    static volatile long g_OgreMaterialCollisionDecided = 0;
     // #1409: latched by the patch-thread installer, consumed only on the
     // main thread by RunPendingOgreInstallersOnMainThread.
     static volatile long g_OgreMaterialCollisionPending = 0;
@@ -696,14 +697,14 @@ void __declspec(naked) __cdecl Trampoline_VehicleListModFix4()
 // shell factory hook are the call sites). Both are main-thread-only, so
 // the attempt counters are plain statics. The budget mirrors the old
 // polling threads (2400 x 50 ms ~= 2 minutes of attempts).
-void RunPendingOgreInstallersOnMainThread()
+constexpr int kMaxMainThreadAttempts = 7200;
+
+static void RunPendingOgreMaterialCollisionGuardOnMainThread()
 {
     static int s_GuardAttempts = 0;
-    static int s_BriefingAttempts = 0;
-    constexpr int kMaxMainThreadAttempts = 7200;
 
     // The frameStarted caller is noexcept, so a C++ throw across the
-    // toolset boundary must not escape either installer.
+    // toolset boundary must not escape the installer.
     if (InterlockedCompareExchange(&g_OgreMaterialCollisionPending, 0, 0) != 0)
     {
         bool guardOk = false;
@@ -718,6 +719,32 @@ void RunPendingOgreInstallersOnMainThread()
             Log(L"[OgreMaterialCollision] timed out waiting for Ogre material manager\n");
         }
     }
+}
+
+// Main thread, right before Ogre parses the Modable group (ogre_render_profile
+// .cpp, InitialiseResourceGroupHook). At startup that parse comes before the
+// first frame, so a duplicate material name in an enabled mod would end the
+// game before the frameStarted drain installs the guard. On a slow start it can
+// also come before the patch thread has decided; then the environment/ini
+// switches decide here (patches.json is not loaded yet).
+void InstallOgreMaterialCollisionGuardBeforeModableParse()
+{
+    if (InterlockedCompareExchange(&g_OgreMaterialCollisionDecided, 0, 0) != 0)
+    {
+        RunPendingOgreMaterialCollisionGuardOnMainThread();
+        return;
+    }
+    if (EnvFlagEnabled("OPENSHIM_DISABLE_OGRE_MATERIAL_COLLISION_GUARD") ||
+        EnvFlagEnabled("BZR_DISABLE_OGRE_MATERIAL_COLLISION_GUARD"))
+        return;
+    try { TryInstallOgreMaterialCollisionGuard(); } catch (...) {}
+}
+
+void RunPendingOgreInstallersOnMainThread()
+{
+    static int s_BriefingAttempts = 0;
+
+    RunPendingOgreMaterialCollisionGuardOnMainThread();
 
     if (InterlockedCompareExchange(&g_BriefingOverridePending, 0, 0) != 0)
     {
@@ -736,14 +763,17 @@ void RunPendingOgreInstallersOnMainThread()
     }
 }
 
-void InstallOgreMaterialCollisionGuard()
+void InstallOgreMaterialCollisionGuard(bool enabled)
 {
-    if (InterlockedCompareExchange(&g_OgreMaterialCollisionInstallerStarted, 1, 0) != 0)
-        return;
-
     // Patch thread: never call into ResourceGroupManager from here. Latch
-    // the request; the main thread runs it (#1409).
-    InterlockedExchange(&g_OgreMaterialCollisionPending, 1);
+    // the request; the main thread runs it (#1409). Pending is set first, so
+    // the main thread never sees "decided" without the request.
+    static volatile long s_once = 0;
+    if (InterlockedCompareExchange(&s_once, 1, 0) != 0)
+        return;
+    if (enabled)
+        InterlockedExchange(&g_OgreMaterialCollisionPending, 1);
+    InterlockedExchange(&g_OgreMaterialCollisionDecided, 1);
 }
 
 void InstallBriefingAssetOverrides()

@@ -28,6 +28,7 @@
 #include "dx11_hdr_pipeline.h"
 #include "enhanced_resource_bootstrap.h"
 #include "openshim_assets.h"
+#include "patches.h"
 #include "render_profile_resources.h"
 #include "render_profile_request_tracker.h"
 #include "BZROpenShim.h"
@@ -2636,6 +2637,9 @@ namespace BZROpenShim::RenderProfiles
             // through the executable's import slot.
             if (group == "Modable")
             {
+                // Before the parse: two enabled mods can declare the same
+                // material name, and the exception ends the game at startup.
+                BZROpenShim::InstallOgreMaterialCollisionGuardBeforeModableParse();
                 EnsureEnhancedResourceGroup();
                 ReplayMissedViewportSchemes();
             }
