@@ -1223,6 +1223,8 @@ openshim_ui:skirmish_ai2_ally~Ally~~~~~~
 openshim_ui:skirmish_ai2_enemy~Enemy~~~~~~
 openshim_ui:skirmish_ai2_ffa~Free-for-all~~~~~~
 openshim_ui:skirmish_ai2_off~Off~~~~~~
+openshim_ui:skirmish_wreckers_on~On~~~~~~
+openshim_ui:skirmish_wreckers_off~Off~~~~~~
 openshim_ui:skirmish_ship_default~Map default~~~~~~
 openshim_ui:skirmish_map_no_scrap~No scrap pools on this map: slow economy.~~~~~~
 openshim_ui:skirmish_off~Skirmish is off: set [Skirmish] Enabled = 1 and restart~~~~~~
@@ -1236,6 +1238,7 @@ openshim_ui:skirmish_row_mode~AI mode~~~~~~
 openshim_ui:skirmish_row_ai2~Second AI~~~~~~
 openshim_ui:skirmish_row_ai2_faction~Second AI faction~~~~~~
 openshim_ui:skirmish_row_ai2_diff~Second AI difficulty~~~~~~
+openshim_ui:skirmish_row_wreckers~AI wreckers~~~~~~
 openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~

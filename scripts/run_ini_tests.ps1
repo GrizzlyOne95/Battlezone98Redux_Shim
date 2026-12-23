@@ -592,6 +592,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # it acts only on a multst* map loaded with no network game (network-game
     # flag and session both checked), which stock leaves empty.
     "Skirmish/Enabled",
+    # 1 keeps the AI as it is without the key; 0 is the opt-out.
+    "Skirmish/AiWreckers",
 
     # ControllerUiDpadFocus is a sub-toggle of the opt-in ControllerUi master
     # switch: inert until ControllerUi = 1, so its own default may be on.
