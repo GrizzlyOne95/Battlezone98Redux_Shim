@@ -1174,12 +1174,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "A mixed selection keeps Hunt, Follow Close and Defend in the unit menu; each order goes "
-      "only to the units that have it, and the others keep their orders." },
+      "only to the units that have it, and the others keep their orders. "
+      "Single player and co-op maps only; off on BZP maps." },
     { "Smart Repair/Reload", "Gameplay", "RtsSmartRepairReload", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Get Repair and Get Reload show when any selected unit needs them, and go only to the "
-      "units that do." },
+      "units that do. Single player and co-op maps only; off on BZP maps." },
     // [Gameplay], AI Behavior page. Ships OFF: default "Off" (index 3).
     { "Auto Resupply", "Gameplay", "RtsAutoResupply", nullptr, 0,
       kShimSettingsRtsAutoResupplyValues, kShimSettingsRtsAutoResupplyLabels, 4, 3,
@@ -1192,7 +1193,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "X adds your units of the same type as the one under the reticle (else the first selected) "
-      "within 100 m to the selection; Shift+X within 200 m." },
+      "within 100 m to the selection; Shift+X within 200 m. Single player and co-op maps only; "
+      "off on BZP maps." },
     { "Hold", "Gameplay", "RtsHold", nullptr, 0,
       kShimSettingsRtsHoldValues, kShimSettingsRtsHoldLabels, 3, 2,
       ShimSettingApplyGroup::GlobalImprovement,

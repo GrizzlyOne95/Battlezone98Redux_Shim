@@ -4146,31 +4146,33 @@ namespace BZROpenShim::Hooks
         RefreshRtsCommandsState();
     }
 
-    // The menu and area parts run in every session: they only pick which
-    // selected units receive a stock order, through the stock calls.
-    // Remote Target and Build at Nav stand down in network games (co-op maps
-    // aside) and on BZP maps: BZP has its own Shift+T, B and nav builds, and
-    // ours took the key and the order before its script saw them.
+    // The mixed-selection menu, smart Repair/Reload, Area Select, Remote Target
+    // and Build at Nav stand down in network games (co-op maps aside) and on
+    // BZP maps: BZP has its own Shift+T, B and nav builds, and ours took the
+    // key and the order before its script saw them.
     // Hold uses the single-player native hold, so its parts stand down online.
     void RefreshRtsCommandsState()
     {
+        const bool rtsKeys = CoopGameplay::RtsKeysAllowed();
         unsigned smart = 0;
-        if (g_SmartMenuEnabled && SmartMenuPartsReady())
+        if (Policy::SessionGatedAvailable(g_SmartMenuEnabled, SmartMenuPartsReady(), rtsKeys))
             smart |= Policy::kSmartCommandMenu;
-        if (g_SmartRepairEnabled && SmartRepairPartsReady())
+        if (Policy::SessionGatedAvailable(g_SmartRepairEnabled, SmartRepairPartsReady(), rtsKeys))
             smart |= Policy::kSmartRepairReload;
         g_SmartMask.store(smart, std::memory_order_release);
-        const bool rtsKeys = CoopGameplay::RtsKeysAllowed();
         g_TargetActive.store(Policy::SessionGatedAvailable(g_TargetEnabled, g_SharedReady && g_TargetReady, rtsKeys),
                              std::memory_order_release);
-        g_AreaActive.store(g_AreaEnabled && g_SharedReady && g_AreaReady, std::memory_order_release);
+        g_AreaActive.store(Policy::SessionGatedAvailable(g_AreaEnabled, g_SharedReady && g_AreaReady, rtsKeys),
+                           std::memory_order_release);
         g_BuildNavActive.store(Policy::SessionGatedAvailable(g_BuildNavEnabled, BuildNavPartsReady(), rtsKeys),
                                std::memory_order_release);
         static volatile long s_navState = -1;
-        const long navState = (g_TargetEnabled ? 1 : 0) | (g_BuildNavEnabled ? 2 : 0) | (rtsKeys ? 4 : 0);
+        const bool areaActive = g_AreaActive.load(std::memory_order_acquire);
+        const long navState = (g_TargetEnabled ? 1 : 0) | (g_BuildNavEnabled ? 2 : 0) | (rtsKeys ? 4 : 0) |
+                              (areaActive ? 8 : 0) | static_cast<long>(smart << 4);
         if (InterlockedExchange(&s_navState, navState) != navState)
-            Log(L"[RTS] remote target enabled=%d build at nav enabled=%d allowed=%d\n", g_TargetEnabled ? 1 : 0,
-                g_BuildNavEnabled ? 1 : 0, rtsKeys ? 1 : 0);
+            Log(L"[RTS] remote target enabled=%d build at nav enabled=%d allowed=%d (smart mask=%u area select=%d)\n",
+                g_TargetEnabled ? 1 : 0, g_BuildNavEnabled ? 1 : 0, rtsKeys ? 1 : 0, smart, areaActive ? 1 : 0);
         g_IdleKeyActive.store(g_SharedReady && g_IdleReady, std::memory_order_release);
         // A local camera move on the player's own units: no session gate.
         g_FollowActive.store(g_FollowEnabled && g_SharedReady && g_FollowReady, std::memory_order_release);
