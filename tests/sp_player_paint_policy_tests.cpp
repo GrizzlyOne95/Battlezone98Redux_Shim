@@ -11,6 +11,7 @@
 #include "test_check.h"
 
 using OpenShimTest::Check;
+using BZROpenShim::CoopMapPolicy::IsBzpMapScript;
 using namespace BZROpenShim::SpPlayerPaint;
 
 namespace
