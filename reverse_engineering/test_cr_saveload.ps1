@@ -58,7 +58,10 @@ param(
     [ValidateRange(5,600)][int]$AutosaveDelaySeconds=25,
     [ValidateRange(10,600)][int]$HoldSeconds=30,
     [ValidateRange(30,900)][int]$LoadTimeoutSeconds=240,
-    [int]$LockTimeoutSeconds=7200
+    [int]$LockTimeoutSeconds=7200,
+    # As in Run-BZRModeStress.ps1: a game running from another install does not
+    # block this run. A game from this -GameRoot always does.
+    [switch]$AllowRunning
 )
 $ErrorActionPreference='Stop'
 $missionList=@($Missions | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -148,7 +151,8 @@ function Test-Fresh([string]$Path,[datetime]$Since) {
 }
 function Wait-NoGame {
     for($i=0;$i -lt 90;$i++){
-        if(-not (Get-Process battlezone98redux -ErrorAction SilentlyContinue)){return}
+        $busy=if($AllowRunning){Test-BZRGameRunningIn $GameRoot}else{[bool](Get-Process battlezone98redux -ErrorAction SilentlyContinue)}
+        if(-not $busy){return}
         Start-Sleep -Seconds 2
     }
     throw 'A Battlezone process is still running after the launch lock was granted; not launching over it'
@@ -172,7 +176,7 @@ function Invoke-SaveLoadRun {
     $exitedEarly=$false
     $modules=@()
     try {
-        Assert-BZRSafeToLaunch
+        Assert-BZRSafeToLaunch -AllowRunning:$AllowRunning
         $script:proc=Start-BZRGameProcess -FilePath $exe -ArgumentList $Arguments -WorkingDirectory $GameRoot -WindowStyle Hidden -PassThru
         $script:launched=$true
     } finally {

@@ -33,6 +33,7 @@ Key = first cell of the row up to its first ` (`.
 | AI credit total resync | features:mission |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | PathSpawn load state | none:needs a savegame load of a mission whose class creates a PathSpawn; the plan has none |
+| Galaxy.dll resend guard | none:needs the local Galaxy helper to reset the connection during startup; the plan has no such helper |
 | FollowTask null-weapon guard | none:needs a follower whose weapons are all masked off; no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Objective marker limit | features:luacheck |

@@ -67,6 +67,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [h2]Crashes[/h2]
 [list]
 [*] Fixed a first-frame crash when a pilot ODF puts weaponHard1 outside [GameObjectClass], or a script empties the selected pilot weapon slot. Stock looks up the pilot's weapons without checking the pilot has any.
+[*] Fixed a rare crash in the first seconds after launch, inside the Galaxy.dll that ships with the game. At startup it connects to a small GOG helper program on your PC; if that helper quit at that moment, Galaxy.dll kept using the closed connection, or the game waited forever on a blank start. It now connects again.
 [*] Fixed a crash when a saved mission loads a stale object handle. Stock accepted a leftover handle that pointed at an empty object slot and then read from it.
 [*] Fixed a random crash right after loading a save on maps that use certain Instant Action mission types. Stock doesn't save or reset the powerup respawner's item list, so it ran on whatever was left in memory.
 [*] Fixed a crash and a stuck turbo sound on hover craft whose thrust and turbo sounds share one wav file. Stock stopped the first sound with that filename, which freed the thrust loop and left the craft writing into freed memory.

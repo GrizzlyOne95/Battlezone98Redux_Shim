@@ -111,6 +111,7 @@
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
 #include "follow_task_weapon_guard_install.h"
+#include "galaxy_resend_guard_install.h"
 #include "path_spawn_load_init_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
@@ -257,6 +258,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializeDx11SceneDepth());
     PATCH_STAGE(BZROpenShim::InstallCrashLogger());
     PATCH_STAGE(BZROpenShim::InitializeNetworkOptimizer());
+
+    // Galaxy.dll sends its queued messages through a connection pointer it never
+    // checks; when the local Galaxy helper hangs up right after accepting, the
+    // game crashed at startup. Must be in place before the game starts Galaxy.
+    PATCH_STAGE(BZROpenShim::GalaxyResend::InstallGalaxyResendGuardIfPossible());
     // Install BZRNet observation after the optimizer so it can chain through
     // the optimizer's existing IAT targets without changing network behavior.
     PATCH_STAGE(BZROpenShim::InitializeBzrNetInstrumentation());
