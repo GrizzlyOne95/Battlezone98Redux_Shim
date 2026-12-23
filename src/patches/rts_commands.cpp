@@ -1274,7 +1274,8 @@ namespace BZROpenShim::Hooks
         void __fastcall NavPickHook(void* panel, void*, int what, void* nav)
         {
             g_SkipNavSelectNone = false;
-            if (!g_BuildNavActive.load(std::memory_order_acquire) || what != Policy::kCmdGo || !nav ||
+            if (!g_BuildNavActive.load(std::memory_order_acquire) || !CoopGameplay::RtsKeysAllowed() ||
+                what != Policy::kCmdGo || !nav ||
                 reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
             {
                 g_FnNavBroadcastObj(panel, what, nav);
@@ -3186,11 +3187,14 @@ namespace BZROpenShim::Hooks
 
         bool KeyActionActive(Policy::KeyId id)
         {
+            // On a BZP map every one of these keys is the mod's.
+            if (CoopGameplay::BzpMap())
+                return false;
             switch (id)
             {
             case Policy::KeyId::RemoteTarget:
             case Policy::KeyId::BuildingCycle:
-                return g_TargetActive.load(std::memory_order_acquire);
+                return g_TargetActive.load(std::memory_order_acquire) && CoopGameplay::RtsKeysAllowed();
             case Policy::KeyId::AreaSelect:
                 return g_AreaActive.load(std::memory_order_acquire);
             case Policy::KeyId::Hold:
@@ -4142,10 +4146,11 @@ namespace BZROpenShim::Hooks
         RefreshRtsCommandsState();
     }
 
-    // The menu, target and area parts run in every session: they only pick
-    // which selected units receive a stock order, through the stock calls.
-    // Build at Nav too: it orders only local rigs, with the stock BUILD call
-    // the human drop uses (multiplayer UNVERIFIED live, Docs/RTS_COMMANDS.md).
+    // The menu and area parts run in every session: they only pick which
+    // selected units receive a stock order, through the stock calls.
+    // Remote Target and Build at Nav stand down in network games (co-op maps
+    // aside) and on BZP maps: BZP has its own Shift+T, B and nav builds, and
+    // ours took the key and the order before its script saw them.
     // Hold uses the single-player native hold, so its parts stand down online.
     void RefreshRtsCommandsState()
     {
@@ -4155,9 +4160,17 @@ namespace BZROpenShim::Hooks
         if (g_SmartRepairEnabled && SmartRepairPartsReady())
             smart |= Policy::kSmartRepairReload;
         g_SmartMask.store(smart, std::memory_order_release);
-        g_TargetActive.store(g_TargetEnabled && g_SharedReady && g_TargetReady, std::memory_order_release);
+        const bool rtsKeys = CoopGameplay::RtsKeysAllowed();
+        g_TargetActive.store(Policy::SessionGatedAvailable(g_TargetEnabled, g_SharedReady && g_TargetReady, rtsKeys),
+                             std::memory_order_release);
         g_AreaActive.store(g_AreaEnabled && g_SharedReady && g_AreaReady, std::memory_order_release);
-        g_BuildNavActive.store(g_BuildNavEnabled && BuildNavPartsReady(), std::memory_order_release);
+        g_BuildNavActive.store(Policy::SessionGatedAvailable(g_BuildNavEnabled, BuildNavPartsReady(), rtsKeys),
+                               std::memory_order_release);
+        static volatile long s_navState = -1;
+        const long navState = (g_TargetEnabled ? 1 : 0) | (g_BuildNavEnabled ? 2 : 0) | (rtsKeys ? 4 : 0);
+        if (InterlockedExchange(&s_navState, navState) != navState)
+            Log(L"[RTS] remote target enabled=%d build at nav enabled=%d allowed=%d\n", g_TargetEnabled ? 1 : 0,
+                g_BuildNavEnabled ? 1 : 0, rtsKeys ? 1 : 0);
         g_IdleKeyActive.store(g_SharedReady && g_IdleReady, std::memory_order_release);
         // A local camera move on the player's own units: no session gate.
         g_FollowActive.store(g_FollowEnabled && g_SharedReady && g_FollowReady, std::memory_order_release);

@@ -68,6 +68,11 @@ namespace BZROpenShim
 
         // Single player, or a co-op session (each machine's own ini decides).
         bool LocalAllowed();
+        // LocalAllowed(), and the map does not run BZP: BZP has its own unit
+        // keys and nav builds (cached, classified on the MP-gate tick).
+        bool RtsKeysAllowed();
+        // The loaded map runs BZP's scripts (cached, as above).
+        bool BzpMap();
         // Single player, or a co-op session (mission-scripted features).
         bool MissionAllowed();
         // Refresh-time gate for a simulation feature: single player -> the

@@ -96,6 +96,13 @@ namespace
         Check(!IsCoopMapIni("[DESCRIPTION]\nmapType = \"multiplayer\"\ncustomtags = \"deathmatch\"\n"), "deathmatch map");
         Check(!IsCoopMapIni("description = \"a coop map\"\ncustomtags = \"strategy\""), "coop outside customtags");
         Check(!IsCoopMapIni(""), "empty ini");
+        Check(IsBzpMapScript("RequireFix = require(\"RequireFix\")\r\nlocal SBPAi = require(\"SBPAi\")  -- AI\r\n"),
+              "a BZP map script");
+        Check(IsBzpMapScript("require('RequireFix').Initialize(\"3406347034\")"), "a map built on BZP's item");
+        Check(!IsBzpMapScript("-- local SBPGlobals = require(\"SBPGlobals\")\nlocal aiCore = require(\"aiCore\")"),
+              "a commented-out require does not count");
+        Check(!IsBzpMapScript("-- ideas from BZP's SBPAi.lua\nx = \"SBPAi\"") && !IsBzpMapScript(""),
+              "naming BZP without requiring it does not count");
     }
 
     void HullKeys()

@@ -54,10 +54,43 @@ namespace BZROpenShim
             ULONGLONG g_UnknownRetryTick = 0;
             constexpr ULONGLONG kUnknownRetryMs = 5000;
 
-            Read Classify(const std::string& stem)
+            // The BZP answer, cached per map name. A map without a script
+            // fails the read like an unready file system does, so a failed
+            // read is retried only a few times.
+            std::string g_BzpName;
+            bool g_Bzp = false;
+            int g_BzpReadsLeft = 0;
+            ULONGLONG g_BzpRetryTick = 0;
+            constexpr int kBzpReadAttempts = 3;
+            constexpr int kMaxScriptBytes = 1024 * 1024;
+
+            ReadFileFn EngineReadFile()
             {
                 static const ReadFileFn read = reinterpret_cast<ReadFileFn>(
                     static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("PathBlock::ReadFile")));
+                return read;
+            }
+
+            // The queued map name as the engine holds it, else the last known.
+            void CopyQueuedMap(char (&map)[Hooks::kQueuedLoadNameBufferLen + 1])
+            {
+                const uintptr_t queued = Hooks::QueuedLoadNameBufferAddr();
+                if (!queued || !SafeCopyName(queued, map) || !map[0])
+                    strncpy_s(map, Hooks::g_LastKnownQueuedMissionName, _TRUNCATE);
+            }
+
+            std::string MapStem(const char* map)
+            {
+                std::string stem(map);
+                const size_t dot = stem.rfind('.');
+                if (dot != std::string::npos)
+                    stem.resize(dot);
+                return stem;
+            }
+
+            Read Classify(const std::string& stem)
+            {
+                const ReadFileFn read = EngineReadFile();
                 if (!read || stem.empty())
                     return Read::Unknown;
                 std::vector<char> buffer(64 * 1024);
@@ -76,18 +109,13 @@ namespace BZROpenShim
             AcquireSRWLockExclusive(&g_Lock);
             struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_Lock); } } unlock;
             char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
-            const uintptr_t queued = Hooks::QueuedLoadNameBufferAddr();
-            if (!queued || !SafeCopyName(queued, map) || !map[0])
-                strncpy_s(map, Hooks::g_LastKnownQueuedMissionName, _TRUNCATE);
+            CopyQueuedMap(map);
             if (mapOut && mapOutSize > 0)
             {
                 std::memset(mapOut, 0, mapOutSize);
                 std::memcpy(mapOut, map, (std::min)(mapOutSize - 1, std::strlen(map)));
             }
-            std::string stem(map);
-            const size_t dot = stem.rfind('.');
-            if (dot != std::string::npos)
-                stem.resize(dot);
+            const std::string stem = MapStem(map);
             if (stem.empty())
                 return Read::Unknown;
             if (g_CacheValid && g_CachedName == stem)
@@ -108,6 +136,41 @@ namespace BZROpenShim
         bool IsCurrentMapCoop()
         {
             return ReadCurrentMap(nullptr, 0) == Read::Coop;
+        }
+
+        bool IsCurrentMapBzp()
+        {
+            AcquireSRWLockExclusive(&g_Lock);
+            struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_Lock); } } unlock;
+            char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
+            CopyQueuedMap(map);
+            const std::string stem = MapStem(map);
+            if (stem.empty())
+                return false;
+            if (g_BzpName != stem)
+            {
+                g_BzpName = stem;
+                g_Bzp = false;
+                g_BzpReadsLeft = kBzpReadAttempts;
+                g_BzpRetryTick = 0;
+            }
+            const ULONGLONG now = GetTickCount64();
+            if (g_BzpReadsLeft <= 0 || (g_BzpRetryTick != 0 && now - g_BzpRetryTick < kUnknownRetryMs))
+                return g_Bzp;
+            g_BzpRetryTick = now;
+            --g_BzpReadsLeft;
+            const ReadFileFn read = EngineReadFile();
+            if (!read)
+                return g_Bzp;
+            std::vector<char> buffer(kMaxScriptBytes);
+            int size = 0;
+            const std::string script = stem + ".lua";
+            if (!SafeEngineRead(read, script.c_str(), size, buffer.data(), kMaxScriptBytes) || size <= 0 ||
+                size > kMaxScriptBytes)
+                return g_Bzp;
+            g_BzpReadsLeft = 0;
+            g_Bzp = CoopMapPolicy::IsBzpMapScript(std::string_view(buffer.data(), static_cast<size_t>(size)));
+            return g_Bzp;
         }
     }
 }

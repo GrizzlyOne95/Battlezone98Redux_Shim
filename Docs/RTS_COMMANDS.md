@@ -7,8 +7,8 @@ Commands page. Keys: Options > Input > RTS Actions (written to
 
 | Feature | `[Gameplay]` row | Key (default) | Multiplayer |
 | --- | --- | --- | --- |
-| Target a selected unit | `RtsRemoteTarget` (off) | Shift+`RtsRemoteTargetKey` (Shift+T) | Runs (UNVERIFIED live) |
-| Target the next own building | `RtsRemoteTarget` (off) | `RtsBuildingCycleKey` (B) | Runs (UNVERIFIED live) |
+| Target a selected unit | `RtsRemoteTarget` (off) | Shift+`RtsRemoteTargetKey` (Shift+T) | Off (single player and co-op maps only); off on BZP maps |
+| Target the next own building | `RtsRemoteTarget` (off) | `RtsBuildingCycleKey` (B) | Off (single player and co-op maps only); off on BZP maps |
 | Mixed-selection menu | `RtsSmartCommandMenu` (off) | stock menu keys | Runs (UNVERIFIED live) |
 | Repair/Reload for the units that need it | `RtsSmartRepairReload` (off) | stock menu keys | Runs (UNVERIFIED live) |
 | Area select | `RtsAreaSelect` (off) | `RtsAreaSelectKey` (X), Shift+X wide | Runs (UNVERIFIED live) |
@@ -19,12 +19,15 @@ Commands page. Keys: Options > Input > RTS Actions (written to
 | Select next idle unit | none (always on) | `RtsIdleUnitKey` (J), Shift+J all | Runs (UNVERIFIED live) |
 | Idle unit alert | `RtsIdleUnitAlert` (off) | none (a sound) | Runs (live 2026-11-17: alert, 5 s limit, no start-up alerts) |
 | Ammo-out and scrap-full alerts | `RtsAmmoAlert` (off), `RtsScrapFullAlert` (off) | none (a voice line) | Runs (UNVERIFIED live) |
-| Build at Nav | `RtsBuildAtNav` (off) | stock menu keys (Go To Nav, then the nav) | Runs for local rigs (UNVERIFIED live) |
+| Build at Nav | `RtsBuildAtNav` (off) | stock menu keys (Go To Nav, then the nav) | Off (single player and co-op maps only); off on BZP maps |
 | Build ghost | `RtsBuildGhost` (off) | none (shows while placing) | Local visual (UNVERIFIED live) |
 | Pending build ghost | `RtsPendingBuildGhost` (off) | none (shows until the rig starts building) | Local visual (UNVERIFIED live) |
 | Power range | `RtsPowerRange` (off) | none (shows while placing a powered building) | Local visual (UNVERIFIED live) |
 | Strict power placement | `RtsStrictPowerPlacement` (off) | none (refuses rim spots while placing a powered building) | Local placement fix (UNVERIFIED live) |
 | Waypoint lines | `RtsWaypointLines` (off) | none (shows for the selection) | Local visual (UNVERIFIED live) |
+
+On a BZP map every key in this table is off, whatever the row says (see
+"BZP maps" under Build at Nav).
 
 The last five are the placement aids in `src/patches/rts_placement.cpp`,
 drawn with the RTS marker rings; see Docs/RTS_MARKERS.md, "Placement aids".
@@ -623,7 +626,14 @@ while the rig was on GO "will not stop at its destination", and forces STOP
 within 80 m. The cause is UNVERIFIED (BuildGoto 0x0049E3D0 stage logic, or a
 stale current order); see checklist item 16.
 
-**Multiplayer (UNVERIFIED live).** Only local rigs are ordered (never a
+**BZP maps.** BZP (Workshop 3406347034) has its own nav builds, Shift+T and
+B. Until 1.0.0.99 ours took the order and the keys first, so BZP's never ran.
+`CoopGameplay::RtsKeysAllowed()` now keeps Remote Target and Build at Nav off
+in network games (co-op maps aside) and on any map whose script requires
+BZP's modules (`CoopMap::IsCurrentMapBzp`), offline included. On a BZP map
+none of the RTS action keys is taken.
+
+**Co-op (UNVERIFIED live).** Only local rigs are ordered (never a
 replica), and the stock human drop gives the same `SetCommand(where)` on the
 owner, so no new packet is sent: 0x004DBE70 forwards to the network only
 for a replica (FUN_004dbe70.c lines 40-42). Whether the drop matrix and
@@ -725,7 +735,8 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
    in satellite view.
 5. Z holds; with Shift held the Defend entry reads Hold, and clicking it
    (or pressing its number) holds and deselects.
-6. In multiplayer, Hold is inert and the rest work.
+6. In multiplayer, Hold, Shift+T, B and Build at Nav are inert and the rest
+   work. On a BZP map, offline too, BZP's own Shift+T, B and nav build work.
 7. Open the in-mission chat line (and the ally prompt) and type B, X, Z and
    Shift+T: every letter reaches the text and no RTS action fires.
 8. Unit-menu Follow, Get Repair and Recycle each draw one yellow ping on
@@ -821,7 +832,7 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
 18. Affordability: pick a building, spend the scrap elsewhere until its
     entry greys out, then Build at Nav: refused. Also check what happens
     when the scrap drops after the order but before the rig arrives.
-19. Multiplayer, host and client: each player's rig builds at a nav; the
+19. Co-op map, host and client: each player's rig builds at a nav; the
     building appears on both machines in the same place, with the same
     facing.
 20. After a refused and an accepted Build at Nav, look around the player:

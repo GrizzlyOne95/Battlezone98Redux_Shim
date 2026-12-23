@@ -19,6 +19,7 @@ namespace BZROpenShim
             // Classified once per MP-gate tick (game thread); read anywhere.
             std::atomic<bool> g_Coop{ false };
             std::atomic<bool> g_Host{ false };
+            std::atomic<bool> g_Bzp{ false };
             // The mask every machine runs in this co-op session, once latched.
             std::atomic<uint32_t> g_Mask{ 0 };
             std::atomic<bool> g_Latched{ false };
@@ -35,6 +36,11 @@ namespace BZROpenShim
             const bool coop = !sp && CoopMap::IsCurrentMapCoop();
             g_Coop.store(coop, std::memory_order_relaxed);
             g_Host.store(coop && OsVersionHandshake::LocalIsSessionHost(), std::memory_order_relaxed);
+            const bool bzp = CoopMap::IsCurrentMapBzp();
+            if (g_Bzp.exchange(bzp, std::memory_order_relaxed) != bzp)
+                LogShimA(LogLevel::Info, kComponent,
+                         bzp ? "[COOPGATE] BZP map: the RTS keys and Build at Nav are left to BZP"
+                             : "[COOPGATE] left the BZP map");
             if (coop != g_LoggedCoop)
             {
                 g_LoggedCoop = coop;
@@ -64,6 +70,8 @@ namespace BZROpenShim
         bool CoopSession() { return g_Coop.load(std::memory_order_relaxed); }
 
         bool LocalAllowed() { return CoopSession() || SinglePlayer(); }
+        bool BzpMap() { return g_Bzp.load(std::memory_order_relaxed); }
+        bool RtsKeysAllowed() { return !BzpMap() && LocalAllowed(); }
         bool MissionAllowed() { return CoopSession() || SinglePlayer(); }
 
         bool Sim(bool localEnabled, Bit bit)
