@@ -26,5 +26,10 @@ namespace BZROpenShim
 
         // True only for a confirmed co-op map (Read::Coop).
         bool IsCurrentMapCoop();
+
+        // True when the queued/loaded map's script runs BZP
+        // (CoopMapPolicy::IsBzpMapScript). BZP has its own unit keys and nav
+        // builds, so OpenShim's RTS keys and Build at Nav stay out of it.
+        bool IsCurrentMapBzp();
     }
 }

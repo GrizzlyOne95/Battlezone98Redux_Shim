@@ -907,6 +907,10 @@ namespace
 
     void TestBuildAtNav()
     {
+        Check(SessionGatedAvailable(true, true, true), "remote target / nav build: on, hooked, session allows");
+        Check(!SessionGatedAvailable(true, true, false), "remote target / nav build: off in MP and on BZP maps");
+        Check(!SessionGatedAvailable(false, true, true) && !SessionGatedAvailable(true, false, true),
+              "remote target / nav build: needs the option and the hooks");
         const uint32_t cls = 0x0A1B2C30u;
         RigPick rig = PickedRig(cls);
         Check(PickedBuildClass(rig) == cls, "a picked building is the active class mode");

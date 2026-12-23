@@ -48,5 +48,27 @@ namespace BZROpenShim
             }
             return false;
         }
+
+        // BZP (Workshop 3406347034) and the maps built on it (BZP-T): the
+        // map's own script requires BZP's modules (SBPGlobals, SBPAi) or
+        // names BZP's item for RequireFix. Comments do not count.
+        inline bool IsBzpMapScript(std::string_view lua)
+        {
+            while (!lua.empty())
+            {
+                const size_t end = lua.find('\n');
+                std::string_view line = lua.substr(0, end);
+                lua = end == std::string_view::npos ? std::string_view{} : lua.substr(end + 1);
+                line = line.substr(0, line.find("--"));
+                if (line.find("equire") == std::string_view::npos)
+                    continue;
+                for (const std::string_view name : { "SBPGlobals", "SBPAi", "3406347034" })
+                {
+                    if (line.find(name) != std::string_view::npos)
+                        return true;
+                }
+            }
+            return false;
+        }
     }
 }

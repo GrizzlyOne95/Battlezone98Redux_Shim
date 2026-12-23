@@ -1168,7 +1168,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Shift+T targets your selected units one after another without changing the selection; "
-      "B cycles the target through your buildings, newest first. Keys in Input > RTS Actions." },
+      "B cycles the target through your buildings, newest first. Keys in Input > RTS Actions. "
+      "Single player and co-op maps only; off on BZP maps." },
     { "Smart Command Menu", "Gameplay", "RtsSmartCommandMenu", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1221,7 +1222,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "With a building picked on a selected Construction Rig, Go To Nav reads Build at Nav: the rig "
       "builds it at the nav you pick, facing your way. A spot it cannot build on buzzes and keeps "
-      "the selection." },
+      "the selection. Single player and co-op maps only; off on BZP maps." },
     // RTS placement aids (rts_placement.cpp, drawn by rts_markers.cpp), same
     // subpage. All ship OFF.
     { "Build Ghost", "Gameplay", "RtsBuildGhost", nullptr, 0,
