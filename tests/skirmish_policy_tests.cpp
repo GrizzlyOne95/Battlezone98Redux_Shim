@@ -181,6 +181,15 @@ namespace
     }
 }
 
+static void TestStrategyGameType()
+{
+    for (const char* type : { "S", "s", " S", "" })
+        Check(SkirmishPolicy::IsStrategyGameType(type), "strategy or absent gameType is offered");
+    Check(SkirmishPolicy::IsStrategyGameType(nullptr), "null gameType is offered");
+    for (const char* type : { "M", "D", "A", "K", " m" })
+        Check(!SkirmishPolicy::IsStrategyGameType(type), "other gameTypes are left out");
+}
+
 int main()
 {
     TestParseAi2();
@@ -191,6 +200,7 @@ int main()
     TestAi2UsesPlan();
     TestDecideEndTwoSides();
     TestDecideEndThreeSides();
+    TestStrategyGameType();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
     std::printf("skirmish_policy_tests: all checks passed\n");

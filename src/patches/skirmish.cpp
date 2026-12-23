@@ -211,7 +211,9 @@ namespace BZROpenShim
             constexpr unsigned kMaxRespawnFailures = 3;
             constexpr size_t kObjProcess = 0xFC;          // UserProcess / AiProcess
             constexpr uint32_t kSigPerson = 0x50455253u;  // 'PERS'
-            constexpr size_t kClassPilotClass = 0xD4;     // vehicle class -> its pilot class
+            constexpr size_t kClassPilotClass = 0xD4;     // vehicle class -> its user pilot class (*suser)
+            constexpr size_t kClassPilotCost = 0x50;      // int; 0 = the craft carries no pilot
+            constexpr size_t kObjCurPilot = 0xEC;         // craft -> the pilot class that ejects from it
             int g_PlayerProducersNow = 0;
             ULONGLONG g_RespawnDueMs = 0;
             unsigned g_Respawns = 0;
@@ -542,10 +544,10 @@ namespace BZROpenShim
             {
                 switch (std::tolower(static_cast<unsigned char>(g_Config.playerRecycler[0])))
                 {
-                case 's': return "sspilo";
-                case 'c': return "cspilo";
-                case 'b': return "bspilo";
-                default: return "aspilo";
+                case 's': return "ssuser";
+                case 'c': return "csuser";
+                case 'b': return "bsuser";
+                default: return "asuser";
                 }
             }
 
@@ -664,43 +666,6 @@ namespace BZROpenShim
                     ++g_RespawnFailures;
                 LogShimA(LogLevel::Info, kComponent, "respawn %u: pilot (%s) at %.0f, %.0f, %.0f %s", g_Respawns, source,
                          posit[0], posit[1], posit[2], ok ? "ok" : "FAILED");
-            }
-
-
-            // The player's chosen starting ship ([Skirmish] PlayerShip): build
-            // it where the map's craft stands, make it the user craft, then
-            // remove the old one through the same RemoveObject stock Lua uses.
-            // Returns a short result for the spawn log.
-            const char* SwapPlayerShip(const ObjectView& player)
-            {
-                if (!g_Config.playerShip[0])
-                    return "map craft";
-                if (OdfIs(player.odf, g_Config.playerShip))
-                    return "already";
-                if (!g_SetAsUser || !g_RemoveObject || !g_GetHandle)
-                    return "NOT bound";
-                // Replace only the craft the player is in: the first team-1 object
-                // can be a turret or scav on some maps.
-                if (!IsUserObject(player.object))
-                    return "skipped (not the user craft)";
-                uint8_t matrix[kMatrixBytes] = {};
-                if (!ReadMatrix(player.object, matrix))
-                    return "no matrix";
-                void* ship = SafeBuild(g_Config.playerShip, kPlayerTeam, matrix);
-                if (!ship)
-                    return "build FAILED (class not found?)";
-                __try
-                {
-                    g_SetAsUser(ship);
-                    const uint32_t old = g_GetHandle(player.object);
-                    if (old)
-                        g_RemoveObject(old);
-                    return "swapped";
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    return "swap FAULTED";
-                }
             }
 
             bool SafeSetPilot(int team, int count)
@@ -1014,6 +979,83 @@ namespace BZROpenShim
             // geyser (Spawn). Stock strategy spawns are 100-500 m from one.
             constexpr double kAiGeyserStartMaxM = 800.0;
 
+            // The user pilot a craft carries is the one with the sniper rifle
+            // (class +0xD4, *suser); mission AddObject gives a craft that is not
+            // the user yet the ordinary *spilo (class +0xD0), handgun only. Stock
+            // MultSTMission::Init sets the user pilot on the player's craft when
+            // the class has a pilot cost; do the same.
+            bool GiveUserPilot(void* craft)
+            {
+                __try
+                {
+                    auto* obj = static_cast<uint8_t*>(craft);
+                    const auto* cls = *reinterpret_cast<const uint8_t* const*>(obj + kObjClass);
+                    if (!cls || *reinterpret_cast<const int*>(cls + kClassPilotCost) <= 0)
+                        return false;
+                    void* pilot = *reinterpret_cast<void* const*>(cls + kClassPilotClass);
+                    if (!pilot || *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(pilot) + kClassSig) != kSigPerson)
+                        return false;
+                    *reinterpret_cast<void**>(obj + kObjCurPilot) = pilot;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // The player's starting craft ([Skirmish] PlayerShip, or the map's own
+            // class): build it at the player's spawn point, as stock multiplayer
+            // does, make it the user craft, then remove the map's placeholder
+            // through the same RemoveObject stock Lua uses. The placeholder can
+            // stand kilometres from every spawn point (multst31: 3 km).
+            // Returns a short result for the spawn log.
+            const char* PlacePlayerShip(const ObjectView& player, void* spawnPoint)
+            {
+                if (!g_SetAsUser || !g_RemoveObject || !g_GetHandle)
+                    return "NOT bound";
+                // Replace only the craft the player is in: the first team-1 object
+                // can be a turret or scav on some maps.
+                if (!IsUserObject(player.object))
+                    return "skipped (not the user craft)";
+                uint8_t matrix[kMatrixBytes] = {};
+                if (!ReadMatrix(spawnPoint, matrix))
+                    return "no matrix";
+                // 2 m above the ground, as stock places the Recycler.
+                double posit[3];
+                std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
+                double ground = 0.0, normalY = 1.0;
+                int floorObject = 0;
+                if (SafeFloor(posit[0], posit[1] + 200.0, posit[2], ground, normalY, floorObject) && ground + 2.0 > posit[1])
+                    posit[1] = ground + 2.0;
+                std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
+
+                const char* result = "placed";
+                void* ship = SafeBuild(g_Config.playerShip[0] ? g_Config.playerShip : player.odf, kPlayerTeam, matrix);
+                if (!ship && g_Config.playerShip[0])
+                {
+                    result = "chosen ship FAILED (class not found?), map craft placed";
+                    ship = SafeBuild(player.odf, kPlayerTeam, matrix);
+                }
+                if (!ship)
+                    return "build FAILED";
+                __try
+                {
+                    // Through the vtable, as in SafeRespawnPilot: craft classes
+                    // override the base function the row points at.
+                    const auto setAsUser = reinterpret_cast<FnSetAsUser>((*reinterpret_cast<void* const* const*>(ship))[3]);
+                    setAsUser(ship);
+                    const uint32_t old = g_GetHandle(player.object);
+                    if (old)
+                        g_RemoveObject(old);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return "swap FAULTED";
+                }
+                return result;
+            }
+
             bool Spawn()
             {
                 // A loaded save keeps what it has: no spawn, no scrap/pilot
@@ -1041,8 +1083,9 @@ namespace BZROpenShim
                     return true;
                 }
 
-                // The player's craft: the first team-1 object that is not a
-                // spawn point. Spawn points are pspwn_1 objects (RE note Q3).
+                // The player's craft: the object the user is in, else the first
+                // team-1 object that is not a spawn point. Spawn points are
+                // pspwn_1 objects (RE note Q3).
                 ObjectView player;
                 ObjectView spawns[16];
                 size_t spawnCount = 0;
@@ -1057,6 +1100,10 @@ namespace BZROpenShim
                         player = v;
                     }
                 });
+                bool userAlive = false;
+                ObjectView userView;
+                if (void* user = ReadUser(userAlive); user && ReadObject(user, userView) && userView.team == kPlayerTeam)
+                    player = userView;
                 if (!player.object)
                     return false;  // not built yet; try next tick
                 if (spawnCount < 2)
@@ -1132,12 +1179,18 @@ namespace BZROpenShim
                     return SafeBuild(odf, team, matrix) != nullptr;
                 };
 
-                const char* ship = SwapPlayerShip(player);
+                const char* ship = PlacePlayerShip(player, spawns[ownIdx].object);
+                void* userCraft = ReadUser(userAlive);
+                const bool userPilot = userCraft && GiveUserPilot(userCraft);
+                ObjectView craft;
+                if (!userCraft || !ReadObject(userCraft, craft))
+                    craft = player;
                 g_HasSpawnMatrix = ReadMatrix(spawns[ownIdx].object, g_PlayerSpawnMatrix);
                 std::memcpy(g_PlayerSpawn, spawns[ownIdx].posit, sizeof(g_PlayerSpawn));
                 g_HasPlayerSpawn = true;
-                LogShimA(LogLevel::Info, kComponent, "player spawn point at %.0f, %.0f, %.0f (player craft at %.0f, %.0f, %.0f)",
-                         g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2]);
+                LogShimA(LogLevel::Info, kComponent, "player spawn point at %.0f, %.0f, %.0f; map craft was at %.0f, %.0f, %.0f, player craft %s now at %.0f, %.0f, %.0f, user pilot %s",
+                         g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2],
+                         craft.odf, craft.posit[0], craft.posit[1], craft.posit[2], userPilot ? "set" : "NOT set");
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
                 // The AI drives its Recycler to a geyser before deploying it,
                 // minutes from a spawn point far from one (multst01: 451 m,
