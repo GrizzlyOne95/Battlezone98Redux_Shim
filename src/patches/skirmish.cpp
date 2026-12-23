@@ -1362,7 +1362,10 @@ namespace BZROpenShim
             {
                 if (!g_TeamPointers || !g_GetGameTime)
                     return;
-                scout.BeginPass(SafeGameTime());
+                int scrap = 0, cap = 0;
+                if (!ReadTeamScrap(team, scrap, cap))
+                    return;
+                scout.BeginPass(SafeGameTime(), scrap >= cap);
                 ObjectView parked;
                 ForEachObject([&](const ObjectView& v) {
                     if (v.team == team && v.sig == kSigScavenger &&
@@ -1370,8 +1373,7 @@ namespace BZROpenShim
                         parked = v;
                 });
                 scout.EndPass();
-                int scrap = 0, cap = 0;
-                if (!parked.object || !ReadTeamScrap(team, scrap, cap) || !scout.ShouldReveal(true, scrap, cap))
+                if (!scout.ShouldReveal(parked.object != nullptr))
                     return;
 
                 const uint32_t teamBit = 1u << team;
@@ -2103,7 +2105,7 @@ namespace BZROpenShim
                 if (HookEngine::BindEngineRows("SkirmishGameTime", timeRows))
                     g_GetGameTime = reinterpret_cast<FnGetGameTime>(gameTime);
                 else
-                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief");
+                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief, no scrap scouting for the AI");
             }
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;

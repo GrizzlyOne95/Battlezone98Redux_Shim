@@ -214,9 +214,12 @@ namespace BZROpenShim
                 m_hasRevealed = false;
             }
 
-            // Call once per pass, before the team's Observe calls.
-            void BeginPass(float now)
+            // Call once per pass, before the team's Observe calls. A team at its
+            // scrap cap parks its scavengers on purpose, so that time does not
+            // count: below the cap again, they get the full wait to drive off.
+            void BeginPass(float now, bool atCap)
             {
+                m_atCap = atCap;
                 // The game clock went back: another mission or a loaded save.
                 if (!std::isfinite(now) || now < m_now)
                     Clear();
@@ -236,7 +239,7 @@ namespace BZROpenShim
                         continue;
                     u.seen = true;
                     const double dx = x - u.x, dz = z - u.z;
-                    if (dx * dx + dz * dz > kScoutMovedMetres * kScoutMovedMetres)
+                    if (m_atCap || dx * dx + dz * dz > kScoutMovedMetres * kScoutMovedMetres)
                     {
                         u.x = x;
                         u.z = z;
@@ -259,10 +262,9 @@ namespace BZROpenShim
                 m_count = kept;
             }
 
-            // A team at its scrap cap parks its scavengers on purpose.
-            bool ShouldReveal(bool anyParked, int scrap, int cap) const
+            bool ShouldReveal(bool anyParked) const
             {
-                return anyParked && scrap < cap &&
+                return anyParked && !m_atCap &&
                        (!m_hasRevealed || m_now - m_lastReveal >= kScoutIntervalSeconds);
             }
 
@@ -285,6 +287,7 @@ namespace BZROpenShim
             float m_now = 0.0f;
             float m_lastReveal = 0.0f;
             bool m_hasRevealed = false;
+            bool m_atCap = false;
         };
 
         // Keeps the kScoutRevealCount nearest candidates offered to it.
