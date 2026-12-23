@@ -1,6 +1,6 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-23. Current version: Campaign Reimagined with OpenShim 1.0.0.100, EXU 1.3.7 and bzfile 1.1.0.[/b]
+[b]Updated 2026-12-23. Current version: Campaign Reimagined with OpenShim 1.0.0.101, EXU 1.3.7 and bzfile 1.1.0.[/b]
 
 [b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
@@ -18,7 +18,7 @@
 [*] [b]Fog Wakes[/b] - low ground fog pools that hovercraft cut through and that slowly refill. Experimental, single player, off by default ([b]Fog Wakes[/b] in the options).
 [*] [b]Terrain tessellation[/b] - real 3D relief on the ground, optional ([b]Terrain Tessellation[/b] in the options; DX11, costs a few ms on big screens).
 [*] [b]Performance[/b] - faster big battles (CPU and GPU-skinning work, cheaper AI and scripts), quicker mission reloads, and optional savings for huge fights.
-[*] [b]The campaign[/b] - all 17 NSDF missions, Red Arrival to The Ultimate Quake, plus a rebuilt training mission in Instant Action.
+[*] [b]The campaign[/b] - all 17 NSDF missions, Red Arrival to The Ultimate Quake, plus two training missions in Instant Action: Basic Training and the new Combat Training.
 [*] [b]Co-op[/b] - every CR mission is also a 2-4 player co-op map, with respawns near a teammate and a co-op PDA.
 [*] [b]Multiplayer[/b] - Steam friends hosting with no port forwarding, a public Steam list, password invites that work, custom server addresses, map search, favourites and filters, mutes and bans, host controls and match modifiers, a version check between players, and many sync fixes (splinters, scoreboard kills, host leaving, mission wins). See [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/blob/main/Docs/PLAYER_CONNECTION_GUIDE.md]How to play multiplayer[/url].
 [*] [b]Career stats[/b] - kills, accuracy and sniper kills across your games.
