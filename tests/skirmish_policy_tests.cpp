@@ -190,6 +190,53 @@ static void TestStrategyGameType()
         Check(!SkirmishPolicy::IsStrategyGameType(type), "other gameTypes are left out");
 }
 
+static void TestScrapScout()
+{
+    namespace P = SkirmishPolicy;
+    P::ScrapScout scout;
+    const auto pass = [&](float now, double x1, double x2) {
+        scout.BeginPass(now);
+        const bool a = scout.Observe(1, x1, 0.0);
+        const bool b = scout.Observe(2, x2, 0.0);
+        scout.EndPass();
+        return a || b;
+    };
+    Check(!pass(100.0f, 0.0, 0.0), "first sight is not parked");
+    Check(!pass(109.0f, 1.0, 50.0), "9 s still is not parked");
+    Check(pass(110.0f, 2.0, 100.0), "10 s within 3 m is parked");
+    Check(scout.ShouldReveal(true, 6, 40), "a parked scavenger below the cap reveals");
+    Check(!scout.ShouldReveal(true, 40, 40), "no reveal at the scrap cap");
+    Check(!scout.ShouldReveal(false, 6, 40), "no reveal while all are moving");
+    scout.Revealed();
+    Check(pass(115.0f, 2.0, 200.0), "still parked");
+    Check(!scout.ShouldReveal(true, 6, 40), "no second reveal within the interval");
+    Check(pass(120.0f, 2.0, 300.0) && scout.ShouldReveal(true, 6, 40), "reveals again after the interval");
+    Check(!pass(121.0f, 40.0, 400.0), "moving ends the park");
+    Check(!pass(5.0f, 40.0, 400.0), "a clock that went back starts over");
+    Check(scout.ShouldReveal(true, 6, 40), "and forgets the last reveal");
+
+    // A scavenger that is gone is forgotten: its address may be reused.
+    scout.Clear();
+    scout.BeginPass(200.0f);
+    scout.Observe(7, 0.0, 0.0);
+    scout.EndPass();
+    scout.BeginPass(201.0f);
+    scout.EndPass();
+    scout.BeginPass(230.0f);
+    Check(!scout.Observe(7, 0.0, 0.0), "a new unit at an old address starts fresh");
+
+    P::NearestScrap nearest;
+    int items[25];
+    for (int i = 0; i < 25; ++i)
+        nearest.Offer(&items[i], static_cast<double>((i * 7) % 25));
+    Check(nearest.Count() == P::kScoutRevealCount, "keeps the limit");
+    bool ordered = true;
+    for (size_t i = 0; i < nearest.Count(); ++i)
+        ordered = ordered && nearest.DistSq(i) == static_cast<double>(i) &&
+                  (static_cast<int*>(nearest.Object(i)) - items) * 7 % 25 == static_cast<int>(i);
+    Check(ordered, "keeps the nearest, in order, with their objects");
+}
+
 int main()
 {
     TestParseAi2();
@@ -201,6 +248,7 @@ int main()
     TestDecideEndTwoSides();
     TestDecideEndThreeSides();
     TestStrategyGameType();
+    TestScrapScout();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
     std::printf("skirmish_policy_tests: all checks passed\n");

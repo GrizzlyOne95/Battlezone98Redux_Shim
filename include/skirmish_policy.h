@@ -6,7 +6,9 @@
 // Windows calls, so tests/skirmish_policy_tests.cpp runs them on Linux.
 
 #include <cctype>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace BZROpenShim
 {
@@ -187,6 +189,134 @@ namespace BZROpenShim
             }
             return best;
         }
+
+        // ---- scrap scouting ----------------------------------------------------------
+
+        // Stock scavengers only drive to scrap their own team's radar has seen
+        // (Recycler 500 m, scavenger 200 m), and a scavenger with nothing to
+        // fetch never moves, so it never sees more. A player scouts; the AI
+        // plans don't, and their economy stopped with most of the map's scrap
+        // left. ScrapScout says when a team's scavenger has been parked long
+        // enough that the nearest unseen scrap should be shown to the team.
+        constexpr float kScoutParkedSeconds = 10.0f;   // longer than the stock 5 s WAIT
+        constexpr float kScoutIntervalSeconds = 10.0f; // between reveals, time to drive off
+        constexpr double kScoutMovedMetres = 3.0;
+        constexpr size_t kScoutRevealCount = 10;
+        constexpr size_t kScoutMaxScavengers = 64;
+
+        class ScrapScout
+        {
+        public:
+            void Clear()
+            {
+                m_count = 0;
+                m_lastReveal = 0.0f;
+                m_hasRevealed = false;
+            }
+
+            // Call once per pass, before the team's Observe calls.
+            void BeginPass(float now)
+            {
+                // The game clock went back: another mission or a loaded save.
+                if (!std::isfinite(now) || now < m_now)
+                    Clear();
+                m_now = std::isfinite(now) ? now : 0.0f;
+                for (size_t i = 0; i < m_count; ++i)
+                    m_units[i].seen = false;
+            }
+
+            // One living scavenger of the team. True when it has not moved for
+            // kScoutParkedSeconds.
+            bool Observe(uintptr_t id, double x, double z)
+            {
+                for (size_t i = 0; i < m_count; ++i)
+                {
+                    Unit& u = m_units[i];
+                    if (u.id != id)
+                        continue;
+                    u.seen = true;
+                    const double dx = x - u.x, dz = z - u.z;
+                    if (dx * dx + dz * dz > kScoutMovedMetres * kScoutMovedMetres)
+                    {
+                        u.x = x;
+                        u.z = z;
+                        u.since = m_now;
+                    }
+                    return m_now - u.since >= kScoutParkedSeconds;
+                }
+                if (m_count < kScoutMaxScavengers)
+                    m_units[m_count++] = { id, x, z, m_now, true };
+                return false;
+            }
+
+            // Call after the team's Observe calls: forgets scavengers that are gone.
+            void EndPass()
+            {
+                size_t kept = 0;
+                for (size_t i = 0; i < m_count; ++i)
+                    if (m_units[i].seen)
+                        m_units[kept++] = m_units[i];
+                m_count = kept;
+            }
+
+            // A team at its scrap cap parks its scavengers on purpose.
+            bool ShouldReveal(bool anyParked, int scrap, int cap) const
+            {
+                return anyParked && scrap < cap &&
+                       (!m_hasRevealed || m_now - m_lastReveal >= kScoutIntervalSeconds);
+            }
+
+            void Revealed()
+            {
+                m_lastReveal = m_now;
+                m_hasRevealed = true;
+            }
+
+        private:
+            struct Unit
+            {
+                uintptr_t id;
+                double x, z;
+                float since;
+                bool seen;
+            };
+            Unit m_units[kScoutMaxScavengers] = {};
+            size_t m_count = 0;
+            float m_now = 0.0f;
+            float m_lastReveal = 0.0f;
+            bool m_hasRevealed = false;
+        };
+
+        // Keeps the kScoutRevealCount nearest candidates offered to it.
+        class NearestScrap
+        {
+        public:
+            void Offer(void* object, double distSq)
+            {
+                size_t at = m_count;
+                while (at > 0 && distSq < m_distSq[at - 1])
+                    --at;
+                if (at >= kScoutRevealCount)
+                    return;
+                const size_t last = m_count < kScoutRevealCount ? m_count++ : kScoutRevealCount - 1;
+                for (size_t i = last; i > at; --i)
+                {
+                    m_objects[i] = m_objects[i - 1];
+                    m_distSq[i] = m_distSq[i - 1];
+                }
+                m_objects[at] = object;
+                m_distSq[at] = distSq;
+            }
+
+            size_t Count() const { return m_count; }
+            void* Object(size_t i) const { return m_objects[i]; }
+            double DistSq(size_t i) const { return m_distSq[i]; }
+
+        private:
+            void* m_objects[kScoutRevealCount] = {};
+            double m_distSq[kScoutRevealCount] = {};
+            size_t m_count = 0;
+        };
 
         // ---- maps --------------------------------------------------------------------
 
