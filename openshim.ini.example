@@ -2684,7 +2684,8 @@ AiRecycler = svrecy
 AiPlan = auto
 
 ; Your starting ship: an ODF name (at most 15 characters) built at your start
-; point in place of the map's craft, e.g. avtank. Empty = keep the map's craft.
+; point in place of the map's craft, e.g. avtank. Empty = the map's own craft type,
+; moved to your start point.
 ; Default: empty.
 PlayerShip =
 

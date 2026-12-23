@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "shell_screens.h"
 #include "skirmish.h"
+#include "skirmish_policy.h"
 #include "skirmish_thumb_policy.h"
 #include "vehicle_preview.h"
 
@@ -333,6 +334,17 @@ namespace BZROpenShim
                     const std::string tags = LowerAscii(IniField(iniText, "customtags"));
                     if (tags.find("coop") != std::string::npos || tags.find("co-op") != std::string::npos)
                         continue;
+                    // MPI, deathmatch and other multiplayer maps can use the same
+                    // mission class, but start with an enemy base already built
+                    // and their own script (Workshop "Alien Dunes", gameType M).
+                    const std::string gameType = IniField(iniText, "gameType");
+                    if (!SkirmishPolicy::IsStrategyGameType(gameType.c_str()))
+                    {
+                        // Deathmatch maps are the bulk and no surprise: not logged.
+                        if (_stricmp(gameType.c_str(), "D") != 0)
+                            Log(L"[SKIRMISHUI] map %hs left out: gameType %.8hs is not strategy\n", stem.c_str(), gameType.c_str());
+                        continue;
+                    }
                     const std::filesystem::path bzn = folder / (stem + ".bzn");
                     if (!ReadSmallFile(bzn, bznText, 8u * 1024 * 1024))
                         continue;

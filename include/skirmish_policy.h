@@ -188,6 +188,20 @@ namespace BZROpenShim
             return best;
         }
 
+        // ---- maps --------------------------------------------------------------------
+
+        // Whether a map ini's gameType names a strategy map. The letters are
+        // D, S, A, M (MPI) and K; an ini without the key passes, since the map's
+        // mission class is checked too.
+        inline bool IsStrategyGameType(const char* gameType)
+        {
+            if (!gameType)
+                return true;
+            while (*gameType == ' ' || *gameType == '\t')
+                ++gameType;
+            return *gameType == '\0' || *gameType == 'S' || *gameType == 's';
+        }
+
         // ---- plans ------------------------------------------------------------------
 
         // Whether the second AI gets its native plan. It follows the first AI
