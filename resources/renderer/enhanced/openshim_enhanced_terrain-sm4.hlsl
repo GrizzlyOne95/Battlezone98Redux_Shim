@@ -1011,16 +1011,19 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
     float4 p4 = oseFogWakeParams.Load(int3(4, 0, 0));
     if (p4.x > 0.5)
         return float3(1.0, 0.0, 1.0);
-    // The world's own fog hue, lifted to the lit brightness so a pool reads
-    // against ground the distance fog has already tinted. A near-black fog
-    // (moon, Io) has no usable hue, so it takes the lit colour's hue instead.
+    // A map with its own fog colour gets mist of that colour, lifted a little
+    // so a pool still reads against ground the distance fog has tinted. Only a
+    // near-black fog (moon, Io) has no usable colour; it takes the lit colour.
+    // These are linear values: a dark but clearly coloured fog (92 44 26) has
+    // a luma of only 0.05, so the near-black test has to sit well below that.
     float3 lit = saturate(ambient + sun * 0.45) * 0.85;
     const float3 lumaWeights = float3(0.30, 0.59, 0.11);
     float fogLuma = dot(atmosphereColour, lumaWeights);
     float litLuma = dot(lit, lumaWeights);
-    float3 hue = lerp(lit / max(litLuma, 1.0e-3), atmosphereColour / max(fogLuma, 1.0e-3),
-        saturate(fogLuma * 8.0));
-    float3 lifted = saturate(hue * max(litLuma, fogLuma));
+    float fogHasColour = smoothstep(0.004, 0.02, fogLuma);
+    float3 hue = lerp(lit / max(litLuma, 1.0e-3), atmosphereColour / max(fogLuma, 1.0e-3), fogHasColour);
+    float target = lerp(litLuma, min(litLuma, fogLuma * 1.6), fogHasColour);
+    float3 lifted = saturate(hue * max(target, fogLuma));
     return lerp(atmosphereColour, lifted, saturate(p4.y));
 }
 #endif

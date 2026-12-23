@@ -188,10 +188,13 @@ How it works:
   surface over the sine of the view angle, clamped at 0.12 for grazing views.
   The wake clearance is read once, at the ground point under the pixel, with
   a noise-swirled offset so its edge curls.
-- Colour. The mist uses the world's fog hue, lifted to the lit brightness
-  (ambient plus sun), with `litMix` 0.6. Fog that is near black (moon maps)
-  takes the lit hue instead. With the plain fog colour (`litMix` 0) the pools
-  were invisible on Venus and Io.
+- Colour. A map with its own fog colour gets mist of that colour, at up to 1.6
+  times its brightness and never above the lit brightness (ambient plus sun).
+  `litMix` 0.6 mixes this with the plain fog colour. Fog that is near black
+  (moon maps, Io) has no usable colour and takes the lit colour instead.
+  Before this, every mist was lifted to the full lit brightness, and a dark
+  rust fog (92 44 26) gave a pale pink floor. With the plain fog colour
+  (`litMix` 0) the pools were invisible on Venus and Io.
 - Noise drifts with time. The value noise repeats every 256 lattice cells and
   the CPU wraps the drift by the same period, so the old `fmod` jump is gone.
 - Edges. The pools fade in over 0.6 m at the top, fade out near the camera
