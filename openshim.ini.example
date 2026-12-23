@@ -4087,7 +4087,8 @@ RtsRemoteTarget = 0
 ; unit shares, so a Ctrl+1 group of wingmen, walkers, APCs and howitzers
 ; loses Hunt, Follow Close (Formation) and Defend. With this on those stay,
 ; and each goes only to the units whose own menu has it; the others keep
-; their current orders. Works in multiplayer.
+; their current orders. Single player and co-op maps only, and never on a
+; BZP map.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Smart Command Menu".
@@ -4095,7 +4096,7 @@ RtsSmartCommandMenu = 0
 
 ; Get Repair and Get Reload show when any selected unit needs them (stock:
 ; only when every unit does) and go only to the units that need them.
-; Works in multiplayer.
+; Single player and co-op maps only, and never on a BZP map.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Smart Repair/Reload".
@@ -4127,7 +4128,8 @@ RtsAutoResupply = 0
 ; Area select. X (RtsAreaSelectKey) adds your units of the same type as the
 ; unit under the reticle (else the first selected unit) within 100 m of it
 ; to the selection; Shift+X within 200 m. Works in satellite view (centred
-; on the first selected unit there). Works in multiplayer.
+; on the first selected unit there). Single player and co-op maps only, and
+; never on a BZP map.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Area Select".

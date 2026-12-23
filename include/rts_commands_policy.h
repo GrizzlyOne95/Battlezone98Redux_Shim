@@ -1393,9 +1393,10 @@ namespace BZROpenShim
             return SlotEnabled(rig.modes, rig.modes.active);
         }
 
-        // Remote Target (Shift+T, B) and Build at Nav: `sessionAllowed` is
-        // CoopGameplay::RtsKeysAllowed(), so neither runs in a network game
-        // (co-op maps aside) or on a BZP map, which has its own of both.
+        // Remote Target (Shift+T, B), Build at Nav, the mixed-selection menu,
+        // smart Repair/Reload and Area Select: `sessionAllowed` is
+        // CoopGameplay::RtsKeysAllowed(), so none runs in a network game
+        // (co-op maps aside) or on a BZP map.
         inline bool SessionGatedAvailable(bool enabled, bool hooksInstalled, bool sessionAllowed)
         {
             return enabled && hooksInstalled && sessionAllowed;

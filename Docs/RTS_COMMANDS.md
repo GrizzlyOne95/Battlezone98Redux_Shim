@@ -9,9 +9,9 @@ Commands page. Keys: Options > Input > RTS Actions (written to
 | --- | --- | --- | --- |
 | Target a selected unit | `RtsRemoteTarget` (off) | Shift+`RtsRemoteTargetKey` (Shift+T) | Off (single player and co-op maps only); off on BZP maps |
 | Target the next own building | `RtsRemoteTarget` (off) | `RtsBuildingCycleKey` (B) | Off (single player and co-op maps only); off on BZP maps |
-| Mixed-selection menu | `RtsSmartCommandMenu` (off) | stock menu keys | Runs (UNVERIFIED live) |
-| Repair/Reload for the units that need it | `RtsSmartRepairReload` (off) | stock menu keys | Runs (UNVERIFIED live) |
-| Area select | `RtsAreaSelect` (off) | `RtsAreaSelectKey` (X), Shift+X wide | Runs (UNVERIFIED live) |
+| Mixed-selection menu | `RtsSmartCommandMenu` (off) | stock menu keys | Off (single player and co-op maps only); off on BZP maps |
+| Repair/Reload for the units that need it | `RtsSmartRepairReload` (off) | stock menu keys | Off (single player and co-op maps only); off on BZP maps |
+| Area select | `RtsAreaSelect` (off) | `RtsAreaSelectKey` (X), Shift+X wide | Off (single player and co-op maps only); off on BZP maps |
 | Hold | `RtsHold` (0) | `RtsHoldKey` (Z); Shift on the Defend entry | Off (single player only) |
 | Quick commands | `RtsQuickCommands` (off) | `RtsQuickFollowKey` (Numpad1), `RtsQuickDefendKey` (Numpad2), `RtsQuickAttackKey` (Numpad3), `RtsQuickStopKey` (Numpad5) | Off (single player only) |
 | Person orders | `RtsPersonOrders` (off) | smart reticle and satellite select, X and J; stock menu keys | Off (single player only) |
@@ -735,8 +735,9 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
    in satellite view.
 5. Z holds; with Shift held the Defend entry reads Hold, and clicking it
    (or pressing its number) holds and deselects.
-6. In multiplayer, Hold, Shift+T, B and Build at Nav are inert and the rest
-   work. On a BZP map, offline too, BZP's own Shift+T, B and nav build work.
+6. In multiplayer, Hold, Shift+T, B, X, Build at Nav, the mixed-selection
+   menu and smart Repair/Reload are inert and the rest work. On a BZP map,
+   offline too, BZP's own Shift+T, B and nav build work.
 7. Open the in-mission chat line (and the ally prompt) and type B, X, Z and
    Shift+T: every letter reaches the text and no RTS action fires.
 8. Unit-menu Follow, Get Repair and Recycle each draw one yellow ping on
