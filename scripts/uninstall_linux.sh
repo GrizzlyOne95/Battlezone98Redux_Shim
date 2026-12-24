@@ -10,7 +10,7 @@
 # the whole openshim/ folder (patches.json, renderer resources, asset manifest,
 # UI tiles, cache, state, tools/lan, canonical ini) except the player's ini
 # files, the .bak-<stamp> copies the installer made of the binaries, and what
-# the Workshop updater leaves behind (winmm.dll.previous). Files in the older
+# the Workshop updater leaves behind (the .previous copies). Files in the older
 # layout (scripts/patches.json, tools/lan, shader_cache/, openshim_update.status,
 # steam_tunnel_peers.txt, root openshim.ini.canonical) are removed too.
 #
@@ -104,9 +104,13 @@ filter_flavor() {
 
 # Every OpenShim binary (bootstrap, loader, plugin) carries the ASCII string
 # "OpenShim". A winmm.dll without it is somebody else's proxy.
+# bzloader.dll carries only the UTF-16 product name from its version resource,
+# not the ASCII string the other two have.
 is_openshim_dll() {
     local dll="$1"
-    [[ -f "$dll" ]] && grep -a -q "OpenShim" "$dll"
+    [[ -f "$dll" ]] || return 1
+    grep -a -q "OpenShim" "$dll" && return 0
+    tr -d '\000' < "$dll" | LC_ALL=C grep -a "BZR Open Shim" > /dev/null
 }
 
 removed=0
@@ -236,7 +240,7 @@ remove_openshim_folder() {
                 echo "  KEEPING $child"
                 kept=$((kept + 1))
             fi
-        elif [[ "$name" =~ ^(patches\.json(\..+)?|OpenShimAssets\.ini|openshim\.ini\.(canonical|new))$ ]]; then
+        elif [[ "$name" =~ ^(patches\.json(\..+)?|early_addresses\.ini(\..+)?|OpenShimAssets\.ini|openshim\.ini\.(canonical|new))$ ]]; then
             remove_planned "$child"
         else
             echo "  KEEPING $child : not an OpenShim file"
@@ -254,7 +258,8 @@ uninstall_from() {
     echo "Game folder: $game_dir"
 
     # Load chain, plus the previous-version copy the Workshop updater keeps.
-    for relative in winmm.dll winmm.dll.previous bzloader.dll plugins/openshim.dll \
+    for relative in winmm.dll winmm.dll.previous bzloader.dll bzloader.dll.previous \
+            plugins/openshim.dll plugins/openshim.dll.previous \
             Launcher/d3d9.dll Launcher/d3d9.dll.openshim-old Launcher/d3d9.dll.openshim-new; do
         remove_openshim_binary "$game_dir/$relative"
     done

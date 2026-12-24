@@ -33,6 +33,12 @@ write_fixture() {
     printf '%s' "$content" > "$path"
 }
 
+# The real bzloader.dll has no ASCII "OpenShim", only the UTF-16 product name.
+write_loader_fixture() {
+    mkdir -p "$(dirname "$1")"
+    { printf 'MZ....BZLoader....'; printf 'BZR Open Shim' | sed 's/./&\n/g' | tr '\n' '\000'; printf '....'; } > "$1"
+}
+
 new_game_fixture() {
     local root="$1"
     rm -rf "$root"
@@ -43,13 +49,17 @@ new_game_fixture() {
     write_fixture "$root/winmm.dll.previous" "$openshim_marker"
     write_fixture "$root/winmm.dll.bak-20260101-000000" "$openshim_marker"
     write_fixture "$root/winmm.dll.bak-20260102-000000" "$foreign_marker"
-    write_fixture "$root/bzloader.dll" "$openshim_marker"
-    write_fixture "$root/bzloader.dll.bak-20260101-000000" "$openshim_marker"
+    write_loader_fixture "$root/bzloader.dll"
+    write_loader_fixture "$root/bzloader.dll.previous"
+    write_loader_fixture "$root/bzloader.dll.bak-20260101-000000"
     write_fixture "$root/plugins/openshim.dll" "$openshim_marker"
+    write_fixture "$root/plugins/openshim.dll.previous" "$openshim_marker"
     write_fixture "$root/plugins/openshim.dll.bak-20260101-000000" "$openshim_marker"
 
     write_fixture "$root/openshim/patches.json" "{}"
     write_fixture "$root/openshim/patches.json.previous" "{}"
+    write_fixture "$root/openshim/early_addresses.ini" "[0x0]"
+    write_fixture "$root/openshim/early_addresses.ini.bak-20260101-000000" "[0x0]"
     write_fixture "$root/scripts/patches.json" "{}"
     write_fixture "$root/scripts/patches.json.previous" "{}"
     write_fixture "$root/scripts/patches.json.bak-20260101-000000" "{}"
@@ -119,7 +129,8 @@ check "$ok" "default run exits cleanly: $output"
 
 for relative in \
     winmm.dll winmm.dll.previous winmm.dll.bak-20260101-000000 \
-    bzloader.dll bzloader.dll.bak-20260101-000000 \
+    bzloader.dll bzloader.dll.previous bzloader.dll.bak-20260101-000000 plugins/openshim.dll.previous \
+    openshim/early_addresses.ini openshim/early_addresses.ini.bak-20260101-000000 \
     plugins/openshim.dll plugins/openshim.dll.bak-20260101-000000 plugins \
     scripts/patches.json scripts/patches.json.previous scripts/patches.json.bak-20260101-000000 \
     openshim/renderer/enhanced/resources.version openshim/renderer/enhanced openshim/renderer \

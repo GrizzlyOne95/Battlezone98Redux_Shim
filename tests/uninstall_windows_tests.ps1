@@ -31,6 +31,8 @@ function Write-Fixture {
 # A file that passes Test-OpenShimBinary: the ASCII marker every shipped
 # OpenShim binary carries. The foreign proxy carries neither marker.
 $openShimMarker = "MZ....OpenShimGetVersion....BZLoader...."
+# The real bzloader.dll has no ASCII "OpenShim", only the UTF-16 product name.
+$loaderMarker = "MZ....BZLoader...." + (-join ("BZR Open Shim".ToCharArray() | ForEach-Object { "$_`0" })) + "...."
 $foreignMarker = "MZ....SomeOtherProxy........................"
 
 function New-GameFixture {
@@ -45,9 +47,9 @@ function New-GameFixture {
     Write-Fixture $Root "winmm.dll.previous" $openShimMarker
     Write-Fixture $Root "winmm.dll.bak-20260101-000000" $openShimMarker
     Write-Fixture $Root "winmm.dll.bak-20260102-000000" $foreignMarker
-    Write-Fixture $Root "bzloader.dll" $openShimMarker
-    Write-Fixture $Root "bzloader.dll.previous" $openShimMarker
-    Write-Fixture $Root "bzloader.dll.bak-20260101-000000" $openShimMarker
+    Write-Fixture $Root "bzloader.dll" $loaderMarker
+    Write-Fixture $Root "bzloader.dll.previous" $loaderMarker
+    Write-Fixture $Root "bzloader.dll.bak-20260101-000000" $loaderMarker
     Write-Fixture $Root "plugins\openshim.dll" $openShimMarker
     Write-Fixture $Root "plugins\openshim.dll.previous" $openShimMarker
     Write-Fixture $Root "plugins\openshim.dll.bak-20260101-000000" $openShimMarker
@@ -59,6 +61,8 @@ function New-GameFixture {
     # patches.json family: old layout under scripts\, new layout under openshim\.
     Write-Fixture $Root "openshim\patches.json" "{}"
     Write-Fixture $Root "openshim\patches.json.previous" "{}"
+    Write-Fixture $Root "openshim\early_addresses.ini" "[0x0]"
+    Write-Fixture $Root "openshim\early_addresses.ini.bak-20260101-000000" "[0x0]"
     Write-Fixture $Root "openshim\patches.json.bak-20260101-000000" "{}"
     Write-Fixture $Root "scripts\patches.json" "{}"
     Write-Fixture $Root "scripts\patches.json.previous" "{}"
@@ -212,6 +216,7 @@ try {
         "BZ_ASSETS_CORE\common\ui\CustomWidgets\uibtn.png", "BZ_ASSETS_CORE\common\ui\CustomWidgets\uibtnhv.png",
         "BZ_ASSETS_CORE\common\ui\CustomWidgets\odyssey.ogv", "BZ_ASSETS_CORE\common\ui\CustomWidgets\openshim_widgets.sha256",
         "openshim.ini.canonical", "openshim_update.status",
+        "openshim\early_addresses.ini", "openshim\early_addresses.ini.bak-20260101-000000",
         "openshim\patches.json", "openshim\patches.json.previous", "openshim\patches.json.bak-20260101-000000",
         "openshim\openshim.ini.canonical", "openshim\state", "openshim\cache", "openshim\tools", "openshim\stock-backup",
         "openshim\ui\player_widget.png", "openshim\ui",
