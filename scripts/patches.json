@@ -11433,6 +11433,54 @@
       "address": "0x006913CC",
       "expected": "C7 45 F0 01 00 00 00 8B 55 08 0F B6 02 50 0F B7 4D F8 51 E8 ?? ?? ?? ?? 83 C4 08 0F B6 D0 85 D2 75 16 8B 45 08 8B 08 51 8B 55 F8 52 E8 ?? ?? ?? ?? 83 C4 08 85 C0 74 29",
       "identity": "AI build plan level, satisfied counts: as AiPlanMinimumsCheck. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ArmoryCanLaunchRepair",
+      "address": "0x00472700",
+      "expected": "55 8B EC 83 EC 10 89 4D F8 8B 45 F8 8B 88 74 03 00 00",
+      "identity": "Armory, thiscall, no arguments, bool: deployed (+0x228 == 2), not busy, and the team has the scrap for the repair pod class at +0x374. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ArmoryCanLaunchReload",
+      "address": "0x00472680",
+      "expected": "55 8B EC 83 EC 10 89 4D F8 8B 45 F8 8B 88 70 03 00 00",
+      "identity": "As ArmoryCanLaunchRepair for the ammo pod class at +0x370. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "RepairTaskArmoryCall",
+      "address": "0x005FBD1B",
+      "expected": "E8 50 52 FE FF 89 45 EC 8B 4D F0",
+      "identity": "Start of the AI repair task: call Team::GetSlot(3), ecx = Team*, the task at [ebp-0x10]. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ReloadTaskArmoryCall",
+      "address": "0x005FC314",
+      "expected": "E8 57 4C FE FF 89 45 EC 8B 4D",
+      "identity": "Start of the AI reload task: as RepairTaskArmoryCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "RepairOrderArmoryCall",
+      "address": "0x005FAF70",
+      "expected": "E8 FB 5F FE FF 89 45 F8 83 7D F8 00",
+      "identity": "Get Repair order: call Team::GetSlot(3), ecx = Team*, the unit's task at [ebp-4]. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ReloadOrderArmoryCall",
+      "address": "0x005FB045",
+      "expected": "E8 26 5F FE FF 89 45 F4 83",
+      "identity": "Get Reload order: as RepairOrderArmoryCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "RepairTaskTargetSlotCall",
+      "address": "0x005FC1ED",
+      "expected": "E8 AE F9 E5 FF 83 F8 03 75 6A",
+      "identity": "AI repair task: reads the target's team slot (+0x178); only slot 3 gets the pod order, anything else is walked to. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ReloadTaskTargetSlotCall",
+      "address": "0x005FC78F",
+      "expected": "E8 0C F4 E5 FF 83 F8 03 75 6A",
+      "identity": "AI reload task: as RepairTaskTargetSlotCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
     }
   ],
   "module_addresses": [

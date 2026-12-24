@@ -20,6 +20,7 @@ Key = first cell of the row up to its first ` (`.
 | Small stock fixes | none:each needs a map, save or data file that breaks stock; test_missions/lcbench_stockbugs covers the reachable ones, the patch rows are asserted below |
 | Save side data | none:needs a unit under a MAS Grenade or script objective text; test_missions/lcbench_stockbugs covers it |
 | Simulation fixes held by the session gate | none:the two options are off in the stress config; lcbench_stockbugs/aiplan.lua covers #1839 |
+| Nearest armory pods, off by default | none:needs two armories and a damaged unit; test_missions/lcbench_stockbugs/armory.lua covers it |
 | Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |

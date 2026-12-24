@@ -134,7 +134,8 @@ static const char* const kShimCategoryController[] = {
     "Controller Layout", "Controller Look Sensitivity", "Controller Invert Look",
     "Controller Vibration", "Controller Hints" };
 static const char* const kShimCategoryEconomy[] = {
-    "Rally Points", "Extended Unit Cap", "Extended Building Cap", "Pilot Regen", "Scrap Regen", "Depot Multi-Service" };
+    "Rally Points", "Extended Unit Cap", "Extended Building Cap", "Pilot Regen", "Scrap Regen", "Depot Multi-Service",
+    "Nearest Armory Pods" };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Legacy Tank AI", "AI ODF Tuning",
