@@ -82,7 +82,6 @@ were not all searched for results; check the PR before writing a test.
 
 ## Other gaps
 
-- Multiplayer sun loss (#1391): one long match with many kills, reading the `[SUNWATCH]` lines.
 - Discord log upload refusals (#1460): next real upload; the log now says why.
 - Seen on GOG only: most rows in `Docs/LIVE_TEST_LOG.md`. A Steam pass before a release covers startup, options, one mission and one save.
 - Campaign Reimagined with the new subtitles (step 11), and water, waterfalls and the Comet model in their missions.
