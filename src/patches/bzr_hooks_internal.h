@@ -1604,6 +1604,12 @@ namespace BZROpenShim
         // removes the edits (session gate).
         void ResetGatedStockFixes();
         void RefreshGatedStockFixes();
+        // nearest_armory.cpp: [Gameplay] NearestArmoryPods. The Armory that
+        // should launch this unit's pod: the nearest free one while the option
+        // is active, else `stock` (the one in the team's armory slot).
+        void* NearestServiceArmory(void* team, void* unit, void* stock, bool repair);
+        void ResetNearestArmory();
+        void RefreshNearestArmory();
         // RtsAutoResupply's direct armory pod: drive the unit onto the pod
         // when it lands, then give back a kept Follow/Defend order.
         void NoteArmoryPodRequested(void* unit, bool repair, int keptWhat, uint32_t keptWho);
@@ -2388,6 +2394,9 @@ namespace BZROpenShim
             uint32_t sourceGameObjectPtr = 0;
             uint32_t sourceRootGameObjectPtr = 0;
             char sourceGeomName[64] = {};
+            // Decided when the chunk is made, while the source craft's name is
+            // known; the later simulation updates no longer have it (#1859).
+            bool suppressed = false;
             DWORD bindTick = 0;
             DWORD lastSeenTick = 0;
         };
@@ -2425,6 +2434,7 @@ namespace BZROpenShim
             void*& outOwner);
         bool CaptureChunkObjectLinkProbe(const uint8_t* objectBytes, ChunkObjectLinkProbe& outProbe);
         void EraseChunkResolvedBinding(const uint8_t* objectBytes);
+        bool IsActiveFragmentPieceSuppressed(const char* geomName);
         const ChunkResolvedBindingEntry* FindChunkResolvedBindingEntryForGeom(
             const uint8_t* objectBytes,
             const char* liveGeomName);

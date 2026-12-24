@@ -513,15 +513,16 @@ namespace BZROpenShim::SpPlayerPaint
         const char* hullKey;  // [SinglePlayerPaintOverrides] key (from openshim_paint_<hullKey>.dds)
     };
 
-    // Standard craft classes + pilots on foot for all 4 sides.
+    // Standard craft classes + pilots on foot for all 4 sides. The NSDF and
+    // CCA nicknames are the stock ones (netveh.odf and the unit .inf files).
     inline constexpr ShipEntry kShipCatalog[] = {
         // ---- NSDF ----
         { ShipSide::Nsdf, "Pilot",               "aspilo", "aspilo" },
         { ShipSide::Nsdf, "Razor",               "avfigh", "avfigh" },
         { ShipSide::Nsdf, "Bobcat",              "avltnk", "avltnk" },
         { ShipSide::Nsdf, "Grizzly",             "avtank", "avtank" },
-        { ShipSide::Nsdf, "Thunderbolt",         "avrckt", "avrckt" },
-        { ShipSide::Nsdf, "Wolverine",           "avhraz", "avhraz" },
+        { ShipSide::Nsdf, "Wolverine",           "avrckt", "avrckt" },
+        { ShipSide::Nsdf, "Thunderbolt",         "avhraz", "avhraz" },
         { ShipSide::Nsdf, "Sasquatch",           "avwalk", "avwalk" },
         { ShipSide::Nsdf, "Scavenger",           "avscav", "avscav" },
         { ShipSide::Nsdf, "Hauler",              "avhaul", "avhaul" },
@@ -537,16 +538,16 @@ namespace BZROpenShim::SpPlayerPaint
         // ---- CCA ----
         { ShipSide::Cca, "Pilot",       "sspilo", "sspilo" },
         { ShipSide::Cca, "Flanker",     "svfigh", "svfigh" },
-        { ShipSide::Cca, "Czardas",     "svltnk", "svltnk" },
+        { ShipSide::Cca, "Stoli",       "svltnk", "svltnk" },
         { ShipSide::Cca, "Czar",        "svtank", "svtank" },
-        { ShipSide::Cca, "Turmoil",     "svrckt", "svrckt" },
-        { ShipSide::Cca, "Vulture",     "svhraz", "svhraz" },
+        { ShipSide::Cca, "Tusker",      "svrckt", "svrckt" },
+        { ShipSide::Cca, "Grendel",     "svhraz", "svhraz" },
         { ShipSide::Cca, "Golem",       "svwalk", "svwalk" },
         { ShipSide::Cca, "Scavenger",   "svscav", "svscav" },
         { ShipSide::Cca, "Tug",         "svhaul", "svhaul" },
         { ShipSide::Cca, "APC",         "svapc",  "svapc"  },
         { ShipSide::Cca, "Mine Layer",  "svmine", "svmine" },
-        { ShipSide::Cca, "Mortar",      "svartl", "svartl" },
+        { ShipSide::Cca, "Cannoneer",   "svartl", "svartl" },
         { ShipSide::Cca, "Turret",      "svturr", "svturr" },
         { ShipSide::Cca, "Constructor", "svcnst", "svcnst" },
         { ShipSide::Cca, "Factory",     "svmuf",  "svmuf"  },

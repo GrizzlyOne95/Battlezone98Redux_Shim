@@ -678,7 +678,7 @@ namespace BZROpenShim
         if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
             return;
         const std::string ini = DiagnosticSwitch::OpenShimIniPath();
-        if (GetPrivateProfileIntA("Graphics", "D3D11DeviceLossRecovery", 1, ini.c_str()) == 0)
+        if (!DiagnosticSwitch::IniBool("Graphics", "D3D11DeviceLossRecovery", true, ini.c_str()))
             return;
 
         g_TestLossAfterMs = ReadEnvMs("OPENSHIM_TEST_D3D11_DEVICE_LOSS_AFTER_MS", 0);

@@ -9,7 +9,7 @@ Code: `include/coop_gameplay_gate.h`, `src/patches/coop_gameplay_gate.cpp`, and 
 
 | Kind | Rule in co-op | Features |
 |---|---|---|
-| Local | each player's own `openshim.ini` | SatelliteView zoom/pan, AutoGroupNewUnits (and the Bz2ControlScheme auto-group tick), GroupMemberMenu, FogWake (a map's `.trn` can still opt out), RtsOrderQueue, RtsBuildQueue, RtsQuickCommands, RtsRemoteTarget, RtsBuildAtNav, RtsSmartCommandMenu, RtsSmartRepairReload and RtsAreaSelect (these five also stand down on BZP maps) |
+| Local | each player's own `openshim.ini` | SatelliteView zoom/pan, AutoGroupNewUnits (and the Bz2ControlScheme auto-group tick), GroupMemberMenu, FogWake (a map's `.trn` can still opt out), NearestArmoryPods, RtsOrderQueue, RtsBuildQueue, RtsQuickCommands, RtsRemoteTarget, RtsBuildAtNav, RtsSmartCommandMenu, RtsSmartRepairReload and RtsAreaSelect (these five also stand down on BZP maps) |
 | Simulation | the **host's** on/off, the same on every machine | `[Fixes]` ApcAlliedTargetDeploy, ConstructorBuildOrder, SplinterUndead, HowitzerUndeployedRetaliation, TugCargoPostLoad, ConstructorRecycleStaleTarget, ConstructorRemoteBuild, SniperEjectAim, AttackRevealPerceivedTeam, OwnedObjectReveal, PerceivedTeamTargeting; NoDamageSlowdown; AiOdfGameplayTuning, SmartScavengerPathing (and ScavengerInstantStart), LegacyTankAi, AiWeaponMaskArtillery/Minelayer, AttackTaskLazyNearest, AiMultiProducerMakers, ProducerScriptPredicates, TurretAttackOrders, HowitzerAttackApproach, DaywreckerDefence, ExtendedUnitCap, RTS native hold, OrdnanceVelocityInheritance, `[Fixes]` AiMapCellSpots, AiSkipUnbuildableItems |
 | Mission-scripted | allowed (the script runs on every machine) | AiNativeOrders (follow-as-formation, defend refresh, hold) |
 

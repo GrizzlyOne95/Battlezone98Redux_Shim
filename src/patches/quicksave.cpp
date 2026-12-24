@@ -30,6 +30,7 @@
 #include "autosave.h"
 #include "autosave_notice.h"
 #include "bzr_hooks_internal.h"
+#include "diagnostic_switch.h"
 #include "iat_patch.h"
 #include "save_set_aside.h"
 #include "shim_log.h"
@@ -300,7 +301,7 @@ namespace BZROpenShim::QuickSave
 
     void LoadConfig(const char* iniPath)
     {
-        const bool enabled = GetPrivateProfileIntA("QuickSave", "QuickSaveEnabled", 1, iniPath) != 0;
+        const bool enabled = DiagnosticSwitch::IniBool("QuickSave", "QuickSaveEnabled", true, iniPath);
         g_enabled.store(enabled, std::memory_order_relaxed);
 
         char saveText[64] = {};

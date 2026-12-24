@@ -200,7 +200,7 @@ namespace BZROpenShim
         if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
             return;
         const std::string ini = DiagnosticSwitch::OpenShimIniPath();
-        if (GetPrivateProfileIntA("Graphics", "ResolutionListFilter", 1, ini.c_str()) == 0)
+        if (!DiagnosticSwitch::IniBool("Graphics", "ResolutionListFilter", true, ini.c_str()))
             return;
 
         uint32_t call = 0, target = 0, load = 0, store = 0;

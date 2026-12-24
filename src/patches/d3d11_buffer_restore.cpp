@@ -52,6 +52,7 @@
 #include "d3d11_recovery_policy.h"
 #include "hook_engine.h"
 #include "shim_log.h"
+#include "planet_environment.h"
 
 #include <Windows.h>
 #include <d3d11.h>
@@ -971,6 +972,9 @@ namespace BZROpenShim
             try
             {
                 g_RealHandleDeviceLost(renderSystem, nullptr);
+                // Ogre reloaded the neutral reflection cubemaps from their
+                // files; ask for this world's maps again (#1851).
+                ApplyPlanetEnvironmentForCurrentMission();
             }
             catch (const std::exception& e)
             {

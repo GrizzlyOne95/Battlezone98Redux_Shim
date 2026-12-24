@@ -12,6 +12,9 @@ namespace BZROpenShim
 {
     // Reads the switch once and logs the request. Plugin startup.
     void InitializeDx11SoftParticles();
+    // Options menu: VolumetricFog applies live and needs the sprite fog scale
+    // with it. SoftParticles itself stays as read at startup.
+    void ReloadDx11SoftParticlesConfig();
     // Releases the private D3D resources. Plugin shutdown.
     void ShutdownDx11SoftParticles();
     // World render-queue hook (bzr_hooks.cpp), render thread: registers the

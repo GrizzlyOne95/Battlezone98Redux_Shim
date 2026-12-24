@@ -4784,6 +4784,24 @@ namespace BZROpenShim
             return nullptr;
         }
 
+        bool IsActiveFragmentPieceSuppressed(const char* geomName)
+        {
+            const SuppressedChunkPiece* piece = FindSuppressedChunkPiece(geomName);
+            if (!piece)
+                return false;
+            static volatile long s_SuppressedPieceLogBudget = 32;
+            if (InterlockedDecrement(&s_SuppressedPieceLogBudget) >= 0)
+            {
+                LogChunkDiagnostic(
+                    "chunkmesh",
+                    L"[CHUNKMESH] suppressed geom=%hs odf=%hs reason=%hs\n",
+                    geomName,
+                    g_ActiveFragmentSourceOdfName,
+                    piece->reason);
+            }
+            return true;
+        }
+
         static bool ResolveTrackedChunkPayload(
             const ChunkObjectLinkProbe& probe,
             const char* preferredMeshName,
@@ -4835,17 +4853,15 @@ namespace BZROpenShim
             // Before a slot is taken: no slot means no mesh and no billboard,
             // which is the whole point -- an empty payload name still draws a
             // billboard sprite.
-            if (const SuppressedChunkPiece* suppressed = FindSuppressedChunkPiece(geomName))
+            const ChunkResolvedBindingEntry* const suppressionBinding =
+                FindChunkResolvedBindingEntryForGeom(objectBytes, geomName);
+            if (suppressionBinding && suppressionBinding->suppressed)
             {
-                static volatile long s_SuppressedPieceLogBudget = 32;
-                if (InterlockedDecrement(&s_SuppressedPieceLogBudget) >= 0)
+                // A recycled address can still hold the previous piece's slot.
+                for (ChunkProxySlot& slot : g_ChunkProxySlots)
                 {
-                    LogChunkDiagnostic(
-                        "chunkmesh",
-                        L"[CHUNKMESH] suppressed geom=%hs odf=%hs reason=%hs\n",
-                        geomName,
-                        g_ActiveFragmentSourceOdfName,
-                        suppressed->reason);
+                    if (slot.active && slot.objectBytes == objectBytes)
+                        ReleaseChunkProxySlot(slot, L"suppressed-piece");
                 }
                 return;
             }

@@ -56,6 +56,7 @@
 #include "dx11_hdr_pipeline.h"
 #include "dx11_hdr_output.h"
 #include "dx11_volumetric_fog.h"
+#include "dx11_soft_particles.h"
 #include "dx11_ssr.h"
 #include "chunk_batch_invalidation.h"
 #include "ai_range_policy.h"
@@ -568,6 +569,8 @@ namespace BZROpenShim
             ResetServicePodWait();
             // [Fixes] AiMapCellSpots and AiSkipUnbuildableItems, likewise.
             ResetGatedStockFixes();
+            // [Gameplay] NearestArmoryPods, likewise.
+            ResetNearestArmory();
             // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
             ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
@@ -921,6 +924,10 @@ namespace BZROpenShim
             // pick). Byte edits: stock bytes go back online.
             { "GatedStockFixes", FeatureTier::SinglePlayer,
               &ResetGatedStockFixes, &RefreshGatedStockFixes },
+            // [Gameplay] NearestArmoryPods (off by default): single player and
+            // co-op maps, each player's own ini; other network games stock.
+            { "NearestArmoryPods", FeatureTier::SinglePlayer,
+              &ResetNearestArmory, &RefreshNearestArmory },
             { "SniperEjectAimFix", FeatureTier::SinglePlayer,
               nullptr, &RefreshSniperEjectAimFixState },
             { "OwnedObjectReveal", FeatureTier::SinglePlayer,
@@ -1221,6 +1228,7 @@ namespace BZROpenShim
             ReloadDx11HdrOutputConfig();
             PhotoMode::ReloadConfig();
             ReloadDx11VolumetricFogConfig();
+            ReloadDx11SoftParticlesConfig();
             ReloadDx11SsrConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:

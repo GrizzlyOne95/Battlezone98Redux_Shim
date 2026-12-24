@@ -2772,7 +2772,9 @@ namespace BZROpenShim::Hooks
                 const uintptr_t team = *reinterpret_cast<const uintptr_t*>(base + kObjectTeamPtrOffset);
                 if (team < 0x10000)
                     return PodRequest::NoArmory;
-                void* const armory = *reinterpret_cast<void* const*>(team + kTeamArmorySlot * 4);
+                void* const armory = Hooks::NearestServiceArmory(
+                    reinterpret_cast<void*>(team), unit,
+                    *reinterpret_cast<void* const*>(team + kTeamArmorySlot * 4), repair);
                 if (!armory)
                     return PodRequest::NoArmory;
                 const uintptr_t a = reinterpret_cast<uintptr_t>(armory);

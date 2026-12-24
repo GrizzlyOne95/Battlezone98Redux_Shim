@@ -2525,17 +2525,13 @@ RadarSizeScale = 1.0
 ; games too. Applies live. Default: 0.
 SatelliteTerrainStyle = 0
 
-; Keep emissive/running-light channels active on unpiloted craft.
+; EmptyCraftLights, EmissivePulse: Campaign Reimagined only. It reads them
+; once, as the starting value of its own Dynamic Emissives option (lights stay
+; on in empty craft, occupied craft pulse); after that its PDA option decides.
+; OpenShim itself does not use them.
 ; Accepted: boolean. Default: OFF.
 EmptyCraftLights = 0
-
-; Animate occupied-craft emissive brightness with asynchronous, organic pulses.
-; Accepted: boolean. Default: OFF.
 EmissivePulse = 0
-
-; Animate stars in compatible sky materials.
-; Accepted: boolean. Default: OFF.
-StarTwinkle = 0
 
 ; Faction-Specific VFX: faction-colored jet/thruster flames AND per-faction
 ; construction/portal blobs (see FactionConstructionBlobs). The options menu
@@ -3594,9 +3590,9 @@ UdpPort = 0
 ; Nickname =
 
 ; Inject the native nickname and negotiated-route readouts into the MP lobby.
-; Accepted: boolean. Default: OFF in the player preset (ON here as the
-; exhaustive reference). A missing key is OFF -- these widgets sit on the
-; waiting-room parent and overwrite BZP/BZP-T's faction-only picker.
+; The route readout sits in the empty left column of the waiting room and does
+; not cover BZP/BZP-T's faction picker.
+; Accepted: boolean. Default: ON, also when the key is missing.
 ; Legacy env alias: OPENSHIM_DISABLE_LOBBY_READOUTS
 LobbyReadouts = 1
 
@@ -4133,6 +4129,17 @@ RtsSmartCommandMenu = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Smart Repair/Reload".
 RtsSmartRepairReload = 0
+
+; With more than one Armory, repair and ammo pods come from the nearest Armory
+; that is free and can pay for the pod (stock: always the first one built,
+; however far away or busy). Covers Get Repair, Get Reload, AI units that go
+; for service on their own, and RtsAutoResupply. The menu also offers the two
+; orders while only another Armory can launch a pod. All teams.
+; Single player and co-op maps only; in co-op each player's own setting counts.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Nearest Armory Pods".
+NearestArmoryPods = 0
 
 ; Auto resupply (ported from OpenShim-Extended). Depleted armed units of
 ; every team (team 1 and up, never the player's own piloted object) get
