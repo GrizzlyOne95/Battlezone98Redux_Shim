@@ -7989,6 +7989,12 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) the E8 call to the logger 0x007D6A70 inside the engine error alert 0x007D6830 (`lea edx,[text]; push edx; call; add esp,4`): the finished text is passed as the format, with no arguments. Redirected so a '%' in the text is literal, #1810; see src/patches/lua_callback_alert_defer.cpp."
     },
     {
+      "name": "Net::Receive::PrivateChatFormatCall",
+      "address": "0x0057119A",
+      "expected": "FF 15 98 94 86 00 83 C4 18 8D 55 98 52",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) the sprintf import call in Net::Receive 0x00570500, private chat message: cdecl(out = ebp-0x68, 100 bytes, format \"<From: %.*s> %.*s\" 0x00883E74, 0x20, sender name, message length - 2, text), then `add esp,0x18; lea edx,[ebp-0x68]; push edx` for the chat display 0x00624550. The only use of that format string. Its import operand is replaced so the line is bounded, #1835."
+    },
+    {
       "name": "EngineNoticeAlert::LogCall",
       "address": "0x007D69ED",
       "expected": "E8 7E 00 00 00 83 C4 04",
