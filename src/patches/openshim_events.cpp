@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "openshim_events.h"
+#include "openshim_event_ring.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -31,9 +32,7 @@ namespace BZROpenShim
         };
 
         SRWLOCK g_DispatchLock = SRWLOCK_INIT;
-        OpenShimEvent g_Ring[kInProcessEventQueueCapacity] = {};
-        uint32_t g_Head = 0;   // next slot to read
-        uint32_t g_Count = 0;  // live entries
+        EventRing<OpenShimEvent, kInProcessEventQueueCapacity, kInProcessDamageEventLimit> g_Ring;
 
         SinkEntry g_Sinks[kMaxSinks] = {};
         // Read without the lock by the enqueue fast path, so it is interlocked
@@ -42,11 +41,14 @@ namespace BZROpenShim
         volatile LONG g_SinkCount = 0;
 
         uint64_t g_Dropped = 0;
+        // Of the drops not yet logged, by kind.
+        uint64_t g_PendingDamageDrops = 0;
+        uint64_t g_PendingDamageAppliedDrops = 0;
+        uint64_t g_PendingOtherDrops = 0;
 
         // Drop reporting is throttled so a pathological frame cannot turn the
         // log into the bottleneck it is warning about.
         uint64_t g_LastDropLogTick = 0;
-        uint64_t g_DropsAtLastLog = 0;
         constexpr uint64_t kDropLogIntervalMs = 5000;
 
         LONG LiveSinkCountLocked()
@@ -64,30 +66,29 @@ namespace BZROpenShim
         if (InterlockedCompareExchange(&g_SinkCount, 0, 0) == 0)
             return false;
 
-        bool stored = false;
+        const bool isDamage = event.type == static_cast<uint32_t>(OpenShimEventType::SimDamage);
+        const bool isDamageApplied = event.type == static_cast<uint32_t>(OpenShimEventType::SimDamageApplied);
         bool shouldLogDrops = false;
-        uint64_t dropsSinceLastLog = 0;
+        uint64_t damageDrops = 0;
+        uint64_t damageAppliedDrops = 0;
+        uint64_t otherDrops = 0;
+        uint64_t totalDrops = 0;
 
         AcquireSRWLockExclusive(&g_DispatchLock);
-        if (g_Count < kInProcessEventQueueCapacity)
+        const bool stored = g_Ring.Push(event, isDamage || isDamageApplied);
+        if (!stored)
         {
-            const uint32_t tail =
-                (g_Head + g_Count) % static_cast<uint32_t>(kInProcessEventQueueCapacity);
-            g_Ring[tail] = event;
-            ++g_Count;
-            stored = true;
-        }
-        else
-        {
-            // Drop the newest. Dropping the oldest, as the SDK polling queue
-            // does, would let a burst of damage erase the session transition a
-            // sink needs to stay consistent.
             ++g_Dropped;
+            ++(isDamage ? g_PendingDamageDrops
+                        : isDamageApplied ? g_PendingDamageAppliedDrops : g_PendingOtherDrops);
             const uint64_t now = event.tickMs ? event.tickMs : GetTickCount64();
             if (now - g_LastDropLogTick >= kDropLogIntervalMs)
             {
-                dropsSinceLastLog = g_Dropped - g_DropsAtLastLog;
-                g_DropsAtLastLog = g_Dropped;
+                damageDrops = g_PendingDamageDrops;
+                damageAppliedDrops = g_PendingDamageAppliedDrops;
+                otherDrops = g_PendingOtherDrops;
+                totalDrops = g_Dropped;
+                g_PendingDamageDrops = g_PendingDamageAppliedDrops = g_PendingOtherDrops = 0;
                 g_LastDropLogTick = now;
                 shouldLogDrops = true;
             }
@@ -96,12 +97,14 @@ namespace BZROpenShim
 
         if (shouldLogDrops)
         {
-            Log(L"[EVENTS] Dispatch ring full; dropped %llu event(s) in the last "
-                L"%llums (%llu total, capacity %zu)\n",
-                static_cast<unsigned long long>(dropsSinceLastLog),
-                static_cast<unsigned long long>(kDropLogIntervalMs),
-                static_cast<unsigned long long>(g_Dropped),
-                kInProcessEventQueueCapacity);
+            Log(L"[EVENTS] Dispatch ring full; dropped since the last report: SimDamage=%llu "
+                L"SimDamageApplied=%llu other=%llu (%llu total, capacity %zu, damage limit %zu)\n",
+                static_cast<unsigned long long>(damageDrops),
+                static_cast<unsigned long long>(damageAppliedDrops),
+                static_cast<unsigned long long>(otherDrops),
+                static_cast<unsigned long long>(totalDrops),
+                kInProcessEventQueueCapacity,
+                kInProcessDamageEventLimit);
         }
 
         return stored;
@@ -253,12 +256,8 @@ namespace BZROpenShim
         size_t sinkCount = 0;
 
         AcquireSRWLockExclusive(&g_DispatchLock);
-        while (g_Count > 0 && batchCount < kInProcessEventQueueCapacity)
-        {
-            s_Batch[batchCount++] = g_Ring[g_Head];
-            g_Head = (g_Head + 1) % static_cast<uint32_t>(kInProcessEventQueueCapacity);
-            --g_Count;
-        }
+        while (batchCount < kInProcessEventQueueCapacity && g_Ring.Pop(s_Batch[batchCount]))
+            ++batchCount;
         for (size_t i = 0; i < kMaxSinks; ++i)
         {
             if (g_Sinks[i].sink)
@@ -286,11 +285,9 @@ namespace BZROpenShim
 
     void ResetInProcessEventQueue() noexcept
     {
-        uint32_t discarded = 0;
         AcquireSRWLockExclusive(&g_DispatchLock);
-        discarded = g_Count;
-        g_Head = 0;
-        g_Count = 0;
+        const uint32_t discarded = static_cast<uint32_t>(g_Ring.Size());
+        g_Ring.Clear();
         ReleaseSRWLockExclusive(&g_DispatchLock);
 
         if (discarded != 0)

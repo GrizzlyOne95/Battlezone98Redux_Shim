@@ -17,6 +17,7 @@
 #include "bool_token.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "mesh_bone_assignments.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -1031,6 +1032,7 @@ namespace BZROpenShim
             {"InstallCareerStatsMpHookIfPossible", &InstallCareerStatsMpHookIfPossible},
             {"InstallUnitVoQueueHooksIfPossible", &InstallUnitVoQueueHooksIfPossible},
             {"InstallParticleTemplateDedupeHookIfPossible", &InstallParticleTemplateDedupeHookIfPossible},
+            {"InstallMeshBoneAssignmentFixIfPossible", &InstallMeshBoneAssignmentFixIfPossible},
             {"InstallOgreScriptImportCacheIfPossible", &InstallOgreScriptImportCacheIfPossible},
             {"InstallResourceWalkStatCacheIfPossible", &InstallResourceWalkStatCacheIfPossible},
             {"InstallUiManualObjectDedupeHookIfPossible", &InstallUiManualObjectDedupeHookIfPossible},
@@ -1814,6 +1816,7 @@ namespace BZROpenShim
         InstallCareerStatsMpHookIfPossible();
         InstallUnitVoQueueHooksIfPossible();
         InstallParticleTemplateDedupeHookIfPossible();
+        InstallMeshBoneAssignmentFixIfPossible();
         InstallOgreScriptImportCacheIfPossible();
         InstallResourceWalkStatCacheIfPossible();
         InstallUiManualObjectDedupeHookIfPossible();

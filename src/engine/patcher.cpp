@@ -31,6 +31,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "lobby_drop_keeps_match.h"
 #include "ally_lock_keep.h"
+#include "object_crash_guards.h"
 #include "script_crash_guards.h"
 #include "shell_casing_config.h"
 #include "weapon_presentation_call_bridges.h"
@@ -1281,6 +1282,12 @@ namespace BZROpenShim
                     ? HookEngine::ResolveRelCallTargetWithRetry(p.address - 1, 300, 10)
                     : HookEngine::ResolveRelCallTarget(p.address - 1);
                 target = Hooks::PrepareScriptCrashGuard(p.name.c_str(), p.address - 1, original);
+            }
+            else if (Hooks::IsObjectCrashGuardPatchName(p.name.c_str())) {
+                void* original = isSteam
+                    ? HookEngine::ResolveRelCallTargetWithRetry(p.address - 1, 300, 10)
+                    : HookEngine::ResolveRelCallTarget(p.address - 1);
+                target = Hooks::PrepareObjectCrashGuard(p.name.c_str(), p.address - 1, original);
             }
             else if (p.name == "Pilot Carrier Weapon Null Guard") {
                 void* original = isSteam

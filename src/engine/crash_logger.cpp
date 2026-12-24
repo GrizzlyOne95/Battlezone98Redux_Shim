@@ -33,10 +33,12 @@
 // Minidumps: MiniDumpNormal + thread info, on by default ([Diagnostics]
 // CrashMinidumps = 0 or OPENSHIM_DISABLE_CRASH_DUMP turns them off); the
 // newest kKeptDumps openshim_crash_*.dmp are kept. They stay on this PC.
+// 16 MB of address space is held back for writing one (crash_dump_reserve.h).
 
 #include "crash_logger.h"
 #include "crash_av_classify.h"
 #include "crash_cxx_exception.h"
+#include "crash_dump_reserve.h"
 #include "crash_dump_retention.h"
 #include "crash_fatal_codes.h"
 #include "iat_patch.h"
@@ -90,6 +92,9 @@ namespace BZROpenShim
         // GetEnvironmentVariableA, which takes the PEB lock a faulting thread
         // may already hold.
         bool g_CrashDumpDisabled = false;
+        // Address space released just before a dump is written, so that running
+        // out of memory does not also cost the dump (#1801).
+        void* g_DumpReserve = nullptr;
         // Thread the report is about when it is written from another thread
         // (the stack-overflow watcher); 0 = the current thread.
         DWORD g_ReportThreadId = 0;
@@ -507,12 +512,15 @@ namespace BZROpenShim
             // of .data/.bss.
             const MINIDUMP_TYPE dumpType = static_cast<MINIDUMP_TYPE>(
                 MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
+            CrashDumpReserve::Release(g_DumpReserve);
             const BOOL ok = g_MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
                                                 dumpType, &exceptionInfo, nullptr, nullptr);
             // MiniDumpWriteDump returns an HRESULT in GetLastError on failure.
             const DWORD error = ok ? 0 : (GetLastError() ? GetLastError() : ERROR_GEN_FAILURE);
             CloseHandle(file);
             if (!ok) DeleteFileA(path);
+            // Not every reported exception ends the process.
+            g_DumpReserve = CrashDumpReserve::Take();
             return error;
         }
 
@@ -1397,6 +1405,8 @@ namespace BZROpenShim
         if (dbghelp)
             g_MiniDumpWriteDump = reinterpret_cast<FnMiniDumpWriteDump>(
                 GetProcAddress(dbghelp, "MiniDumpWriteDump"));
+        if (g_MiniDumpWriteDump && !g_CrashDumpDisabled)
+            g_DumpReserve = CrashDumpReserve::Take();
 
         // Made before any handler that uses it, so a crash never has to
         // create a thread or an event.
@@ -1437,12 +1447,13 @@ namespace BZROpenShim
 
         LogShimA(LogLevel::Info, "crash",
                  "Crash logger installed log=%s dump=%s minidumps=%s veh=%s stack-overflow=%s "
-                 "crt(game)=%s new-handler(game)=%s crt(shared)=%s crt(shim)=%s exit-hooks=%s%d previousFilter=0x%p",
+                 "dump-reserve=%s crt(game)=%s new-handler(game)=%s crt(shared)=%s crt(shim)=%s exit-hooks=%s%d previousFilter=0x%p",
                  g_CrashLogPath,
                  g_MiniDumpWriteDump ? "available" : "unavailable",
                  g_CrashDumpDisabled ? "off" : "on (normal+threads, keep 3)",
                  g_VectoredHandle ? "on" : "off",
                  overflowHandle ? "on" : "off",
+                 g_DumpReserve ? "16MB" : "none",
                  gameCrt,
                  gameNewHandlerInstalled ? "on" : (crtHandlers ? "unavailable" : "off"),
                  sharedCrt,

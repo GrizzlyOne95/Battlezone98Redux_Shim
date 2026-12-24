@@ -20,6 +20,8 @@ Key = first cell of the row up to its first ` (`.
 | Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
+| Missing-asset and missing-path crash guards | none:only an order or ODF that crashes stock reaches them |
+| Mesh parts with no bone assignments | none:only a mesh that crashes stock reaches it |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Graphics quality presets | features:ui |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
@@ -167,6 +169,12 @@ Key = first cell of the row up to its first ` (`.
 | Patrol Missing AI Guard | assert:patch-status |
 | Unknown Weapon Powerup Name Guard | assert:patch-status |
 | Unknown Weapon Armory Guard | assert:patch-status |
+| Pickup Missing Path Guard | assert:patch-status |
+| Dispenser Missing Payload Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Build Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Arm Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Simulate Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Remove Guard | assert:patch-status |
 | Late SetAIControl Guard | assert:patch-status |
 | AI Control Toggle Tick | assert:patch-status |
 | AI Control Toggle Query Lua | assert:patch-status |

@@ -49,6 +49,7 @@
 #pragma once
 
 #include "BZROpenShim.h"
+#include "openshim_event_ring.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -99,7 +100,4 @@ namespace BZROpenShim
     // baseline reset so a record from a dead world cannot be delivered against
     // the next one.
     void ResetInProcessEventQueue() noexcept;
-
-    // Capacity is fixed at compile time so the dispatch ring never allocates.
-    inline constexpr size_t kInProcessEventQueueCapacity = 256;
 }

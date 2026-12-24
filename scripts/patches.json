@@ -449,6 +449,60 @@
       "identity": "Lua SetAIControl binding 0x00503650, call of 0x005CB280 (cdecl int team, bool) at 0x005036B2 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The callee only stores the team's flag byte, with no range check; DR_AI_Init builds records for teams whose flag is set when the mission starts. #1591."
     },
     {
+      "name": "Pickup Missing Path Guard",
+      "pattern": "8B 4A 28 E8 ?? ?? ?? ?? 89 45 F8 8B 4D FC E8 ?? ?? ?? ?? 8B 45 FC 8B 4D FC 8B 51 20 89 50 1C 8B 45 FC C7 40 20 09 00 00 00",
+      "offset": 15,
+      "expected_size": 4,
+      "fallback": "0x005C3E7B",
+      "require_unique": true,
+      "identity": "PickupTask's only call of its choose-target step 0x005C4370 (thiscall on the task, nothing returned) at 0x005C3E7A on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The step reads the last point of the path at craft+0xB4 with no null check. #1779."
+    },
+    {
+      "name": "Dispenser Missing Payload Guard",
+      "pattern": "8B 8D 70 FF FF FF E8 ?? ?? ?? ?? 0F B6 D0 85 D2 0F 84 EB 02 00 00 8B 85 70 FF FF FF 8B 48 0C 89 8D 6C FF FF FF",
+      "offset": 7,
+      "expected_size": 4,
+      "fallback": "0x004B5E13",
+      "require_unique": true,
+      "identity": "Dispenser fire step, call of the weapon-ready check 0x00611840 (thiscall on the weapon, returns bool) at 0x004B5E12 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The payload class at weapon+0x0C is read right after with no null check. #1762."
+    },
+    {
+      "name": "Weapon Mine Missing Weapon Build Guard",
+      "pattern": "8B 4D E4 E8 ?? ?? ?? ?? 8B 55 F0 89 82 40 02 00 00",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x006127E3",
+      "require_unique": true,
+      "identity": "WeaponMine Init, call that builds the weapon from its class 0x006121C0 (thiscall, two stack arguments) at 0x006127E2; the result goes to mine+0x240 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The class is null when weaponName is not loaded. #1762."
+    },
+    {
+      "name": "Weapon Mine Missing Weapon Arm Guard",
+      "pattern": "6A 01 8B 45 F0 8B 88 A0 01 00 00 E8 ?? ?? ?? ?? 51 F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 04 24 8B 4D F0 8B 91 40 02 00 00 8B 45 F0 8B 12 8B 88 40 02 00 00 8B 42 14 FF D0 8B 4D F4 64 89 0D",
+      "offset": 12,
+      "expected_size": 4,
+      "fallback": "0x00612898",
+      "require_unique": true,
+      "identity": "WeaponMine Init, call of 0x004D9880 (thiscall on the carrier, one stack argument) at 0x00612897, the last before Init calls through mine+0x240 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The pattern runs on to the epilogue at 0x006128C3, where the guard resumes when there is no weapon. #1762."
+    },
+    {
+      "name": "Weapon Mine Missing Weapon Simulate Guard",
+      "pattern": "8B 8D 58 FE FF FF 83 C1 18 E8 ?? ?? ?? ?? 0F B6 C0 85 C0 0F 85 C6 04 00 00",
+      "offset": 10,
+      "expected_size": 4,
+      "fallback": "0x00612975",
+      "require_unique": true,
+      "identity": "WeaponMine Simulate 0x00612950, call of the remote-object check 0x004B9830 (thiscall on mine+0x18, returns bool) at 0x00612974; true jumps to the base simulate on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1762."
+    },
+    {
+      "name": "Weapon Mine Missing Weapon Remove Guard",
+      "pattern": "8B 8A 28 02 00 00 E8 ?? ?? ?? ?? 8B 45 FC C7 80 28 02 00 00 00 00 00 00",
+      "offset": 7,
+      "expected_size": 4,
+      "fallback": "0x00612EB3",
+      "require_unique": true,
+      "identity": "WeaponMine removal 0x00612E80, call that destroys the weapon 0x00611590 (thiscall on the weapon, nothing returned) at 0x00612EB2 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1762."
+    },
+    {
       "name": "AI Control Toggle Tick",
       "pattern": "E8 ?? ?? ?? ?? A1 14 10 93 00 83 C0 01 A3 14 10 93 00 8B 4D FC 33",
       "offset": 1,

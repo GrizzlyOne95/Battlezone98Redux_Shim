@@ -127,7 +127,8 @@ namespace BZROpenShim
 
                 // What stock logs first, so the error is in BZLogger.txt even if
                 // the frame never ends. "%s" keeps a '%' in the Lua text literal.
-                char text[1024];
+                // One short of the engine's 1024: the logger adds a newline.
+                char text[1023];
                 std::snprintf(text, sizeof(text), fmt, message ? message : "(null)");
                 g_EngineLog("%s\n", text);
                 ++g_DeferredTotal;
@@ -188,7 +189,9 @@ namespace BZROpenShim
 
             void __cdecl EngineAlertLogHook(const char* fmt, ...)
             {
-                char text[1024] = {};
+                // Larger than the engine's buffer, so the log keeps what the
+                // engine cannot show.
+                char text[4096] = {};
                 if (fmt)
                 {
                     va_list args;
@@ -198,7 +201,7 @@ namespace BZROpenShim
                 }
                 // One log line: Lua errors span lines ("run error:\n\tno file ..."), and the
                 // bundle tools read only the [ALERT] line itself.
-                char flat[1024] = {};
+                char flat[4096] = {};
                 size_t n = 0;
                 for (const char* p = text; *p && n + 3 < sizeof(flat); ++p)
                 {
@@ -220,6 +223,7 @@ namespace BZROpenShim
                 const int state = g_GameState ? g_GameState() : -1;
                 LogShimA(LogLevel::Warn, kComponent, "[ALERT] engine error alert (game state %d): %s", state, flat);
                 // The stock body formats again; "%s" keeps the text as logged.
+                LuaAlertQueue::FitEngineAlert(text);
                 g_OrigEngineAlert("%s", text);
             }
         }
