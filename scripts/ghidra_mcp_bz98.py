@@ -669,6 +669,15 @@ def _apply_advisory_symbols_to_program(context, program, root_override: Path | N
         context.project.save(program)
 
 
+# Ghidra's EntryPointAnalyzer never gets through this program: 31 starts, none finished. Each start
+# kept a core busy and held back the string index of every other program. Use --force-analysis to try.
+SKIP_AUTO_ANALYSIS = ("battlezone_dx11.exe",)
+
+
+def skips_auto_analysis(program_name: str, force_analysis: bool) -> bool:
+    return not force_analysis and program_name.lower().startswith(SKIP_AUTO_ANALYSIS)
+
+
 def apply_pyghidra_context_patch(args: argparse.Namespace) -> None:
     import pyghidra_mcp.context as pyghidra_context
 
@@ -691,6 +700,16 @@ def apply_pyghidra_context_patch(args: argparse.Namespace) -> None:
                 _apply_advisory_symbols_to_program(self, program, advisory_root)
 
     def analyze_program(self, df_or_prog, require_symbols=True, force_analysis=False, verbose_analysis=False):
+        if skips_auto_analysis(str(df_or_prog.getName()), force_analysis or self.force_analysis):
+            from ghidra.framework.model import DomainFile
+
+            domain_file = df_or_prog if isinstance(df_or_prog, DomainFile) else df_or_prog.getDomainFile()
+            program_info = self.programs.get(domain_file.pathname)
+            if program_info is not None:
+                print(f"[ghidra_mcp_bz98] {df_or_prog.getName()}: automatic analysis skipped", file=sys.stderr)
+                program_info.ghidra_analysis_complete = True  # lets the tools open it as it is
+                return df_or_prog
+
         result = original_analyze_program(
             self,
             df_or_prog,
