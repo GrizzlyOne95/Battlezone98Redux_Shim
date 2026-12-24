@@ -17,10 +17,13 @@
 #   TurretAim   a deployed beam turret per peer, each shooting a raised, circling
 #               target the other peer owns: base heading, turret heading and
 #               pitch on both machines, and the beam damage on the target.
+#   PrivateChat a long ally or whisper chat line and whether the receiving game
+#               survives it. The fix has no switch: run -Expect Stock without
+#               -OpenShimRepo, against an installed build that lacks it.
 #
 # -Expect Stock passes when the stock defect reproduces; -Expect Fixed passes
 # when it is gone, so the same case serves as a regression test after a fix.
-param([Parameter(Mandatory)][ValidateSet('MissionEnd','HostLeave','Weapons','LockAllies','TurretAim')][string]$Case,
+param([Parameter(Mandatory)][ValidateSet('MissionEnd','HostLeave','Weapons','LockAllies','TurretAim','PrivateChat')][string]$Case,
       [ValidateRange(2,4)][int]$Clients = 2,
       [ValidateSet('Stock','Fixed')][string]$Expect = 'Stock',
       [hashtable]$ScenarioArgs = @{},
@@ -41,7 +44,7 @@ $ErrorActionPreference = 'Stop'
 $override = Join-Path 'C:\BZRCoop\runs' ($RunName + '-map')
 & $Python (Join-Path $PSScriptRoot 'coopflow\battleload\prepare_battle_map.py') --output $override --map mpbugs
 if ($LASTEXITCODE -ne 0) { throw 'Bug pack map staging failed.' }
-$scenarioName = @{ MissionEnd = 'mpbugs-mission-end.ps1'; HostLeave = 'mpbugs-host-leave.ps1'; Weapons = 'mpbugs-weapons.ps1'; LockAllies = 'mpbugs-lock-allies.ps1'; TurretAim = 'mpbugs-turret-aim.ps1' }[$Case]
+$scenarioName = @{ MissionEnd = 'mpbugs-mission-end.ps1'; HostLeave = 'mpbugs-host-leave.ps1'; Weapons = 'mpbugs-weapons.ps1'; LockAllies = 'mpbugs-lock-allies.ps1'; TurretAim = 'mpbugs-turret-aim.ps1'; PrivateChat = 'mpbugs-private-chat.ps1' }[$Case]
 # The clients inherit this process's environment.
 if ($Case -eq 'Weapons' -and -not $NoTrace) { $env:OPENSHIM_TRACE_MPAUTH = '1' }
 if ($Case -eq 'TurretAim') { $env:OPENSHIM_TRACE_TURRET_AIM = '1' }
