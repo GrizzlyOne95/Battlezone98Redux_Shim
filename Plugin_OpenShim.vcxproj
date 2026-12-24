@@ -180,6 +180,7 @@
     <ClCompile Include="src\patches\ai_unit_fixes.cpp" />
     <ClCompile Include="src\patches\script_crash_guards.cpp" />
     <ClCompile Include="src\patches\object_crash_guards.cpp" />
+    <ClCompile Include="src\patches\private_chat_bounds.cpp" />
     <ClCompile Include="src\patches\mesh_bone_assignments.cpp" />
     <ClCompile Include="src\patches\ai_weapon_mask.cpp" />
     <ClCompile Include="src\patches\alert_reticle_modes.cpp" />
@@ -825,6 +826,7 @@
     <ClInclude Include="include\script_crash_guard_policy.h" />
     <ClInclude Include="include\script_crash_guards.h" />
     <ClInclude Include="include\object_crash_guards.h" />
+    <ClInclude Include="include\private_chat_bounds.h" />
     <ClInclude Include="include\mesh_bone_assignments.h" />
     <ClInclude Include="include\openshim_event_ring.h" />
     <ClInclude Include="include\crash_dump_reserve.h" />

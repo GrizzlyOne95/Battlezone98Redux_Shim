@@ -120,6 +120,7 @@
 #include "lua_api_fixes_install.h"
 #include "lua_api_guards_install.h"
 #include "mp_mission_end_sync_install.h"
+#include "private_chat_bounds.h"
 #include "os_version_handshake.h"
 #include "mp_loading_screen.h"
 #include "mp_splinter_sync_install.h"
@@ -420,6 +421,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // through the same End. Byte-guarded and fail-closed (both detours or
     // neither); [Fixes] MissionEndSync = 0 leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::MissionEndSync::InstallMissionEndSyncIfPossible());
+
+    // Stock formats a received ally or whisper chat line into a 100-byte stack
+    // buffer with no limit, so a long line ends the game. Byte-guarded and
+    // fail-closed; always on.
+    PATCH_STAGE(BZROpenShim::PrivateChatBounds::InstallPrivateChatBoundsIfPossible());
 
     // Every OpenShim peer announces its build in an "OV" message through the
     // same dispatcher, so all-OpenShim features can tell when every player
