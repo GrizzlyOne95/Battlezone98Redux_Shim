@@ -70,6 +70,7 @@
 #include "weapon_convergence.h"
 #include "weapon_presentation_hooks.h"
 #include "weapon_presentation_native.h"
+#include "save_side_data.h"
 #include "scene_mutation_drain.h"
 #include "headlight_falloff.h"
 #include "shadow_far_distance.h"
@@ -1827,6 +1828,7 @@ namespace BZROpenShim
         InstallEntityReloadLifetimeHookIfPossible();
         InstallEntityFrustumCullingIfEnabled();
         InstallMissionTransitionSeamIfPossible();
+        InstallTeamSwitchTracking();
         InstallCommunityKeyAuthHookIfPossible();
         PinDirect3DModulesForShutdown();
         InstallMultiplayerFlagRenderHookIfPossible();

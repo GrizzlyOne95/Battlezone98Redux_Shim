@@ -16,6 +16,7 @@
 #include "mru_class.h"
 #include "techbuilding.h"
 #include "remote_object_smoothing.h"
+#include "save_side_data.h"
 #include "scene_mutation_drain.h"
 #include "engine_globals.h"
 #include "game_state.h"
@@ -701,6 +702,8 @@ namespace BZROpenShim
                 ResetHopOutAttackAlertTracking();
                 // A mesh that failed in this mission gets a fresh try in the next.
                 FailedMeshRetry::ResetMission();
+                // Team switches and restored objective texts of this mission.
+                ResetSaveSideData();
             }
             else if (previous != kBzrRunStateStarted && current == kBzrRunStateStarted)
             {

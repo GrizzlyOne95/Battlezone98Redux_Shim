@@ -25,6 +25,9 @@ include/objective_objects_fix.h:bytes:0x0200E181  # coincidental: sub esp,N prol
 include/objective_objects_fix.h:bytes:0x021540F6  # coincidental: opcode/modrm/disp bytes, not an operand
 include/patches.h:0x00868300  # fallback behind patches.json static_pointers
 include/patches.h:bytes:0x00BCB883  # coincidental: cmp [eax+disp],0 opcode and displacement
+include/patches.h:bytes:0x00C7E045  # coincidental: opcode/modrm/immediate bytes, not an operand
+include/patches.h:bytes:0x00ECA083  # coincidental: opcode/modrm/immediate bytes, not an operand
+include/patches.h:bytes:0x0100C7E0  # coincidental: opcode/modrm/immediate bytes, not an operand
 include/patches.h:bytes:0x01818868  # coincidental: push 68 opcode plus imm 0x00018188 (a flag value)
 include/splinter_payload_local.h:bytes:0x00441F0F  # coincidental: nop encoding 0F 1F 44 00
 include/splinter_payload_local.h:bytes:0x008081C7  # coincidental: mov [ecx+disp],imm opcode and displacement

@@ -22,3 +22,22 @@ cloud material is only found when its name is quoted (#1588):
 - Stock maps use capitals throughout, which is why they never show this.
   Capital names also work, so either quote the name or declare the material in
   capitals.
+
+## Name and text limits
+
+| What | Limit | Past it |
+|---|---|---|
+| Effect, render and particle ODF file name, with `.odf` | 15 characters (13 without OpenShim) | The file loads as empty, with no message |
+| Object label (`SetLabel`, or in the BZN) | 39 characters | Stock crashes when saving; OpenShim saves the first 39 |
+| Material name in a sprite table (`.st`, `.sta`) | 15 characters | Stock crashes; OpenShim uses the first 15 |
+| Line in a sprite table | 1023 characters | Stock never finishes loading; OpenShim ignores the rest |
+
+Two more traps for players without OpenShim: end an `.aip` file with a line
+break and close every `/* */` in it, or loading freezes; and use `//` in ODF
+files, because stock ends a `/* */` comment at the first `*` or `/` inside it.
+
+## `Time` in the TRN: no leading zero
+
+Write `Time=900` for nine in the morning. Redux reads `Time=0900` as octal,
+which gives 0: units are lit as at night. Existing maps keep that look;
+`[Fixes] MapTimeDecimal = 1` in `openshim.ini` reads the number as written.

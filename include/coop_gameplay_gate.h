@@ -56,6 +56,8 @@ namespace BZROpenShim
             ExtendedBuildingCap = 1u << 27,
             RtsAutoResupply = 1u << 28,
             PodWaitFix = 1u << 29,
+            AiMapCellSpots = 1u << 30,
+            AiSkipUnbuildableItems = 1u << 31,
         };
 
         // MP-gate tick, before the feature refresh pass: classify the session.

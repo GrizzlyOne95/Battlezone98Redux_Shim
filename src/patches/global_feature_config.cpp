@@ -566,6 +566,8 @@ namespace BZROpenShim
             // [Fixes] PodWaitFix, likewise; the gate reconcile then hooks or
             // unhooks the slot.
             ResetServicePodWait();
+            // [Fixes] AiMapCellSpots and AiSkipUnbuildableItems, likewise.
+            ResetGatedStockFixes();
             // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
             ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
@@ -914,6 +916,11 @@ namespace BZROpenShim
             // Reset re-reads the key and clears the pending pickups.
             { "PodWaitFix", FeatureTier::SinglePlayer,
               &ResetServicePodWait, &RefreshServicePodWaitState },
+            // Launch spread (always on) and [Fixes] AiMapCellSpots and
+            // AiSkipUnbuildableItems (off by default; co-op takes the host's
+            // pick). Byte edits: stock bytes go back online.
+            { "GatedStockFixes", FeatureTier::SinglePlayer,
+              &ResetGatedStockFixes, &RefreshGatedStockFixes },
             { "SniperEjectAimFix", FeatureTier::SinglePlayer,
               nullptr, &RefreshSniperEjectAimFixState },
             { "OwnedObjectReveal", FeatureTier::SinglePlayer,
