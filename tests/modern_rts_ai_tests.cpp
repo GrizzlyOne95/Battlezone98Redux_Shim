@@ -103,6 +103,19 @@ namespace
         Check(bl.IsBlacklisted(0xA1u, 0x51u, 20.0f), "blacklisted scrap active");
         Check(!bl.IsBlacklisted(0xA1u, 0x51u, 60.0f), "blacklisted scrap expires");
 
+        P::ProactiveRetreatLimiter pr;
+        Check(pr.TryRetreat(0xA1u, 10.0f), "first proactive retreat allowed");
+        Check(!pr.TryRetreat(0xA1u, 40.0f) && !pr.TryRetreat(0xA1u, 129.0f), "no second retreat in the cooldown");
+        Check(pr.TryRetreat(0xA2u, 40.0f), "other scavengers have their own cooldown");
+        Check(pr.TryRetreat(0xA1u, 130.0f), "allowed again after the cooldown");
+        Check(pr.TryRetreat(0xA1u, 5.0f), "clock going back (loaded save) does not block");
+        Check(!pr.TryRetreat(0u, 5.0f), "no handle, no retreat");
+        for (uint32_t h = 1; h <= 100; ++h)
+            pr.TryRetreat(0x1000u + h, 200.0f + static_cast<float>(h));
+        Check(!pr.TryRetreat(0x1000u + 100u, 301.0f), "a full table still keeps the newest");
+        pr.Clear();
+        Check(pr.TryRetreat(0x1000u + 100u, 301.0f), "clear forgets");
+
         P::StuckEscapeTracker st;
         const auto e1 = st.ComputeEscape(0x55, 0x99, 10.0f);
         Check(e1.episodeCount == 1 && std::fabs(e1.steer) > 0.5f && !e1.abandonScrap,
