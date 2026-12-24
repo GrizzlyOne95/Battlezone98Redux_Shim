@@ -14,7 +14,8 @@
 // truncates openshim_crash.log.
 //
 // Paths that reach a report:
-//   unhandled exception      UnhandledFilter (SetUnhandledExceptionFilter)
+//   unhandled exception      UnhandledFilter (SetUnhandledExceptionFilter),
+//                            kept first by SetUnhandledFilterHook
 //   stack overflow           StackOverflowCatcher (first VEH) hands the
 //                            record to a watcher thread made at install,
 //                            which writes the report and dump on its own stack
@@ -38,6 +39,7 @@
 #include "crash_logger.h"
 #include "crash_av_classify.h"
 #include "crash_cxx_exception.h"
+#include "crash_filter_chain.h"
 #include "crash_dump_reserve.h"
 #include "crash_dump_retention.h"
 #include "crash_fatal_codes.h"
@@ -57,6 +59,7 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -74,7 +77,8 @@ namespace BZROpenShim
                                                   PMINIDUMP_USER_STREAM_INFORMATION,
                                                   PMINIDUMP_CALLBACK_INFORMATION);
 
-        LPTOP_LEVEL_EXCEPTION_FILTER g_PreviousFilter = nullptr;
+        // Called after ours; see crash_filter_chain.h.
+        std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_PreviousFilter{ nullptr };
         PVOID g_VectoredHandle = nullptr;
         FnMiniDumpWriteDump g_MiniDumpWriteDump = nullptr;
         volatile LONG g_InHandler = 0;
@@ -997,7 +1001,7 @@ namespace BZROpenShim
                 WriteCrashReport(pointers, "unhandled", !earlyDumped);
                 InterlockedExchange(&g_InHandler, 0);
             }
-            if (g_PreviousFilter) return g_PreviousFilter(pointers);
+            if (const auto next = g_PreviousFilter.load()) return next(pointers);
             return EXCEPTION_CONTINUE_SEARCH;
         }
 
@@ -1136,9 +1140,8 @@ namespace BZROpenShim
         // unhandled record and no CRT handler report. So whatever ended it
         // skipped every path above. These import hooks name a direct
         // ExitProcess, TerminateProcess on this process or
-        // RaiseFailFastException, and say when another module replaces the
-        // unhandled-exception filter (after which our report runs only if
-        // that filter passes the exception on).
+        // RaiseFailFastException, and keep our unhandled-exception filter first
+        // when another module sets its own.
         //
         // The game's msvcr120.dll gets its own hooks: its ExitProcess is the
         // normal end of exit()/_exit(), logged as one line. The executable,
@@ -1237,26 +1240,26 @@ namespace BZROpenShim
             TerminateProcess(GetCurrentProcess(), code);
         }
 
-        // Passes every call on unchanged; only logs when ours is displaced.
+        // The game's C runtime sets its own filter when it starts, which on
+        // Steam is after us (#1816). Ours goes back on top and calls it last.
         LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetUnhandledFilterHook(LPTOP_LEVEL_EXCEPTION_FILTER filter)
         {
             const auto real = g_SetUnhandledFilter ? reinterpret_cast<FnSetUnhandledFilter>(g_SetUnhandledFilter)
                                                    : &SetUnhandledExceptionFilter;
-            const LPTOP_LEVEL_EXCEPTION_FILTER previous = real(filter);
-            if (previous == &UnhandledFilter && filter != &UnhandledFilter &&
-                InterlockedDecrement(&g_FilterReplacedLogBudget) >= 0)
+            const auto result = CrashFilterChain::Set<LPTOP_LEVEL_EXCEPTION_FILTER>(
+                &UnhandledFilter, g_PreviousFilter, filter, real);
+            if (result.chained && InterlockedDecrement(&g_FilterReplacedLogBudget) >= 0)
             {
                 char caller[MAX_PATH + 16] = {};
                 size_t offset = 0;
                 if (!AppendModuleOffset(caller, sizeof(caller), offset, reinterpret_cast<uintptr_t>(_ReturnAddress())))
                     AppendString(caller, sizeof(caller), offset, "unknown module");
                 caller[offset < sizeof(caller) ? offset : sizeof(caller) - 1] = '\0';
-                LogShimA(LogLevel::Warn, "crash",
-                         "Unhandled-exception filter replaced by %s (new filter 0x%p); OpenShim's crash "
-                         "report now runs only if that filter passes the exception on",
+                LogShimA(LogLevel::Info, "crash",
+                         "%s set its own unhandled-exception filter 0x%p; OpenShim's stays first and calls it",
                          caller, reinterpret_cast<void*>(filter));
             }
-            return previous;
+            return result.previous;
         }
 
         struct ImportHook
@@ -1459,7 +1462,7 @@ namespace BZROpenShim
                  sharedCrt,
                  crtHandlers ? "on" : "off",
                  exitHooksOn ? "" : "off/", exitHooks,
-                 reinterpret_cast<void*>(g_PreviousFilter));
+                 reinterpret_cast<void*>(g_PreviousFilter.load()));
     }
 
     void WriteCrashLogFailClosed(const char* component, const char* reason)
