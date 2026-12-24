@@ -1574,6 +1574,7 @@ openshim_add_test(german_text_fixes_policy_tests STD 20 SOURCES german_text_fixe
 openshim_add_test(crash_dump_retention_tests STD 14 SOURCES crash_dump_retention_tests.cpp)
 openshim_add_test(crash_av_classify_tests STD 14 SOURCES crash_av_classify_tests.cpp)
 openshim_add_test(crash_fatal_codes_tests STD 14 SOURCES crash_fatal_codes_tests.cpp)
+openshim_add_test(crash_filter_chain_tests STD 17 SOURCES crash_filter_chain_tests.cpp)
 openshim_add_test(crash_cxx_exception_tests STD 17 SOURCES crash_cxx_exception_tests.cpp)
 openshim_add_test(music_resampler_tests STD 17 SOURCES music_resampler_tests.cpp)
 openshim_add_test(music_refill_policy_tests STD 17 SOURCES music_refill_policy_tests.cpp)
