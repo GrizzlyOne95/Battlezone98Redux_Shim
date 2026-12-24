@@ -74,7 +74,9 @@ $long = Invoke-CRFlowStep "a private line with $LongLength characters" {
 }
 
 if ($Expect -eq 'Stock') {
-    Add-CRFlowCheck 'stock: the long private line ends the receiving game' (-not $long.alive) $long
+    # The uncut line is logged just before the exit; without it the game may
+    # have ended for another reason.
+    Add-CRFlowCheck 'stock: the long private line ends the receiving game' ([bool](-not $long.alive -and $long.length -gt 99)) $long
 } else {
     Add-CRFlowCheck 'fixed: the receiving game keeps running' ([bool]$long.alive) $long
     Add-CRFlowCheck 'fixed: the line is cut to 99 characters' ($long.length -eq 99) $long
@@ -84,5 +86,5 @@ if ($Expect -eq 'Stock') {
     }
     Add-CRFlowCheck 'fixed: later private lines arrive whole' ("$($after.line)".EndsWith('> after it')) $after
     $lines = @([regex]::Matches((Read-CRFlowShared $shimLog 0).Text, '(?m)^.*CHATBOUNDS.*$') | ForEach-Object { $_.Value.Trim() })
-    Add-CRFlowCheck 'fixed: the bounds are installed and logged the cut' ([bool](@($lines -match 'installed').Count -and @($lines -match 'cut a private').Count)) @{ lines = $lines }
+    Add-CRFlowCheck 'fixed: the bounds are installed and logged the cut' ([bool](@($lines -match 'bounds installed').Count -and @($lines -match 'cut a private').Count)) @{ lines = $lines }
 }
