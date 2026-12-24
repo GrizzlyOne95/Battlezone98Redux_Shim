@@ -213,11 +213,12 @@ namespace BZROpenShim::Hooks
 #undef OPENSHIM_ARMORY_LOOKUP
 
         // Stands in for the target's team slot getter (thiscall, no arguments).
-        // Not tied to the option: only our choice can put an Armory outside
-        // slot 3 here, and a task that already waits on one must finish.
+        // Not tied to the option, so a task that already waits on another
+        // Armory finishes when it is turned off. Stock in a network game that
+        // is not co-op: a script's order can name such an Armory itself.
         int __fastcall TargetSlot(void* target)
         {
-            if (Field<uint32_t>(target, 0) == g_ArmoryVtable)
+            if (Field<uint32_t>(target, 0) == g_ArmoryVtable && CoopGameplay::LocalAllowed())
                 return kArmorySlot;
             return Field<int>(target, kTeamSlotOffset);
         }
@@ -305,7 +306,7 @@ namespace BZROpenShim::Hooks
     }
 
     // The calls are redirected the first time the option is wanted and then
-    // stay; while inactive they return what stock returns.
+    // stay; while inactive they return what stock returns, except TargetSlot.
     void RefreshNearestArmory()
     {
         if (!g_ConfigRead)
