@@ -780,6 +780,19 @@ namespace BZROpenShim
             return g_SkirmishScripts && g_HooksInstalled && !g_CrRootNarrow.empty();
         }
 
+        bool IsSkirmishStrategyServed()
+        {
+            if (!AreSkirmishScriptsServed())
+                return false;
+            // CR does not change under a running game: read the file once.
+            static const bool s_Known = [] {
+                std::ifstream in(std::filesystem::path(g_CrRootNarrow) / "CRSkirmish.lua", std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                return text.find("strategy = true") != std::string::npos;
+            }();
+            return s_Known;
+        }
+
         bool AreSkirmishAipsServed()
         {
             return g_SkirmishScripts && g_HooksInstalled && WriteSkirmishAips();

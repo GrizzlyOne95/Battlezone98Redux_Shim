@@ -130,8 +130,10 @@ namespace BZROpenShim
                 const char* key;
                 const char* label;
             };
-            const Mode kModes[] = { { "aip", "Basic" }, { "units", "Dynamic" }, { "full", "Advanced" } };
-            constexpr int kModeCount = 3;
+            const Mode kModes[] = { { "aip", "Basic" }, { "units", "Dynamic" }, { "full", "Advanced" },
+                                    { "strategy", "Strategy Simulator" } };
+            constexpr int kModeCount = 4;
+            constexpr int kStrategyMode = 3;
 
             const int kScraps[] = { 20, 40, 60, 100 };
             constexpr int kScrapCount = 4;
@@ -622,8 +624,11 @@ namespace BZROpenShim
             {
                 if (g_State.mode != 0 && !AiCoreAvailable())
                     return ShimText("openshim_ui:skirmish_note_nocr", "Needs Campaign Reimagined: plan used.");
+                if (g_State.mode == kStrategyMode && !Hooks::IsSkirmishStrategyServed())
+                    return ShimText("openshim_ui:skirmish_note_oldcr", "Update Campaign Reimagined: plan used.");
                 switch (g_State.mode)
                 {
+                case kStrategyMode: return ShimText("openshim_ui:skirmish_note_strategy", "Experimental: AI plays by your rules.");
                 case 0: return ShimText("openshim_ui:skirmish_note_basic", "Classic AI that follows its build plan.");
                 case 1: return ShimText("openshim_ui:skirmish_note_dynamic", "Plan builds the base; aiCore leads units.");
                 default: return ShimText("openshim_ui:skirmish_note_advanced", "aiCore builds, expands and attacks.");

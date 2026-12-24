@@ -123,8 +123,10 @@ namespace BZROpenShim
                 char playerShip[16] = "";
                 // [Skirmish] AiMode: who runs the AI team. aip = native plan only;
                 // units = plan builds, CR's aiCore manages the units; full = aiCore
-                // does everything and no plan is set. units/full need CR.
-                enum class AiMode { Aip, Units, Full } aiMode = AiMode::Units;
+                // does everything and no plan is set; strategy = full under the
+                // player's rules (no scrap by difficulty, no scrap shown to it).
+                // units/full/strategy need CR.
+                enum class AiMode { Aip, Units, Full, Strategy } aiMode = AiMode::Units;
                 // [Skirmish] AiDifficulty / Ai2Difficulty: 0..4, -1 = game
                 // difficulty. CR's aiCore reads the same keys; here they scale
                 // the AI's start scrap.
@@ -280,6 +282,8 @@ namespace BZROpenShim
                     g_Config.aiMode = Config::AiMode::Aip;
                 else if (_stricmp(mode, "full") == 0)
                     g_Config.aiMode = Config::AiMode::Full;
+                else if (_stricmp(mode, "strategy") == 0)
+                    g_Config.aiMode = Config::AiMode::Strategy;
                 else
                     g_Config.aiMode = Config::AiMode::Units;
                 const auto difficulty = [&](const char* key) {
@@ -313,16 +317,28 @@ namespace BZROpenShim
             }
 
             // Start scrap by difficulty (SkirmishPolicy::AiStartScrap).
-            int AiStartScrap(int difficulty) { return SkirmishPolicy::AiStartScrap(g_Config.startScrap, difficulty); }
+            bool PlayerRules();
+
+            // Strategy Simulator starts both sides with the same scrap.
+            int AiStartScrap(int difficulty)
+            {
+                return PlayerRules() ? g_Config.startScrap : SkirmishPolicy::AiStartScrap(g_Config.startScrap, difficulty);
+            }
 
             // Full mode leaves the team without a plan, so it needs aiCore:
-            // without CR's scripts the native plan stays on.
+            // without CR's scripts the native plan stays on. A CR that does not
+            // know strategy runs it as units, which needs the plan too.
             bool UsePlan()
             {
+                if (g_Config.aiMode == Config::AiMode::Strategy)
+                    return !Hooks::IsSkirmishStrategyServed();
                 if (g_Config.aiMode != Config::AiMode::Full)
                     return true;
                 return !Hooks::AreSkirmishScriptsServed();
             }
+
+            // Strategy Simulator is running (not its build plan fallback).
+            bool PlayerRules() { return g_Config.aiMode == Config::AiMode::Strategy && !UsePlan(); }
 
             // A free-for-all second AI keeps its plan in full mode too:
             // CR's aiCore does not take that team (SkirmishPolicy::Ai2UsesPlan).
@@ -359,12 +375,25 @@ namespace BZROpenShim
                 return ResolvedPlanFor(g_Config.ai2Recycler, plan);
             }
 
+            // The [Skirmish] AiMode value.
+            const char* AiModeKey()
+            {
+                switch (g_Config.aiMode)
+                {
+                case Config::AiMode::Aip: return "aip";
+                case Config::AiMode::Full: return "full";
+                case Config::AiMode::Strategy: return "strategy";
+                default: return "units";
+                }
+            }
+
             const char* AiModeName()
             {
                 switch (g_Config.aiMode)
                 {
                 case Config::AiMode::Aip: return "aip";
                 case Config::AiMode::Full: return UsePlan() ? "full (no CR: plan kept)" : "full";
+                case Config::AiMode::Strategy: return UsePlan() ? "strategy (CR missing or too old: plan kept)" : "strategy";
                 default: return "units";
                 }
             }
@@ -1583,6 +1612,7 @@ namespace BZROpenShim
                 {
                 case Config::AiMode::Aip: return "Basic AI";
                 case Config::AiMode::Full: return UsePlan() ? "Advanced AI (no Campaign Reimagined: build plan)" : "Advanced AI";
+                case Config::AiMode::Strategy: return UsePlan() ? "Strategy Simulator (needs a newer Campaign Reimagined: build plan)" : "Strategy Simulator";
                 default: return UsePlan() && !Hooks::AreSkirmishScriptsServed() ? "Dynamic AI (no Campaign Reimagined: build plan)"
                                                                                   : "Dynamic AI";
                 }
@@ -1947,8 +1977,8 @@ namespace BZROpenShim
                         }
                         else
                         {
-                            LogShimA(LogLevel::Info, kComponent, "AI mode full: no plan for team %d (aiCore builds)",
-                                     g_Config.aiTeam);
+                            LogShimA(LogLevel::Info, kComponent, "AI mode %s: no plan for team %d (aiCore builds)",
+                                     AiModeName(), g_Config.aiTeam);
                         }
                         if (g_Ai2Active && UsePlan2())
                         {
@@ -1988,8 +2018,11 @@ namespace BZROpenShim
                     if (g_Phase == Phase::Spawned)
                     {
                         RespawnTick(now);
-                        ScoutScrap(g_Config.aiTeam, g_Scout);
-                        if (g_Ai2Active)
+                        // Strategy Simulator: the AI finds scrap itself, as the player does.
+                        // A second AI on a build plan (free-for-all) still needs the help.
+                        if (!PlayerRules())
+                            ScoutScrap(g_Config.aiTeam, g_Scout);
+                        if (g_Ai2Active && (!PlayerRules() || UsePlan2()))
                             ScoutScrap(g_Config.ai2Team, g_Scout2);
                     }
                     break;
@@ -2168,7 +2201,7 @@ namespace BZROpenShim
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d, AI mode %s",
                      g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
-                     g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
+                     AiModeKey());
         }
 
         bool IsActive()
@@ -2383,7 +2416,7 @@ namespace BZROpenShim
             LogShimA(LogLevel::Info, kComponent, "config reloaded: player %s ship %s, team %d %s with %s, scrap %d, AI mode %s",
                      g_Config.playerRecycler, g_Config.playerShip[0] ? g_Config.playerShip : "map craft",
                      g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
-                     g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
+                     AiModeKey());
         }
 
         void Tick()
