@@ -141,6 +141,9 @@ namespace HookEngine
 
         // Which thread a code hold is suspending right now; see HeldThread().
         std::atomic<DWORD> g_HoldingThread{ 0 };
+        // Holds so far and the time spent suspending for them; see CodeHoldTotals().
+        std::atomic<unsigned> g_HoldCount{ 0 };
+        std::atomic<LONGLONG> g_HoldTicks{ 0 };
 
         // The other threads of this process. They are enumerated and opened
         // before anything is suspended: the snapshot allocates, and nothing
@@ -219,6 +222,8 @@ namespace HookEngine
                 }
                 m_heldAt = QpcNow();
                 m_suspendTicks = m_heldAt - suspendStart;
+                g_HoldCount.fetch_add(1, std::memory_order_relaxed);
+                g_HoldTicks.fetch_add(m_suspendTicks, std::memory_order_relaxed);
             }
 
             // After Suspend(): the id of a thread about to execute inside
@@ -442,6 +447,12 @@ namespace HookEngine
     unsigned long HeldThread()
     {
         return g_HoldingThread.load(std::memory_order_relaxed);
+    }
+
+    unsigned CodeHoldTotals(double& suspendMs)
+    {
+        suspendMs = QpcMs(g_HoldTicks.load(std::memory_order_relaxed));
+        return g_HoldCount.load(std::memory_order_relaxed);
     }
 
     FrameThreadSitesScope::FrameThreadSitesScope()

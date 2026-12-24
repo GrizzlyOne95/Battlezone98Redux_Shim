@@ -486,7 +486,7 @@ function Restore-StockBackups {
 # failed. Anything else in the folder is not OpenShim's: report it and leave
 # it. An openshim\ that is itself a reparse point is never entered.
 $script:ownedOpenShimDirs = @("cache", "state", "tools", "stock-backup", "renderer", "ui", "lan", "_generated")
-$script:ownedOpenShimFiles = '^(?:patches\.json(?:\..+)?|OpenShimAssets\.ini|openshim\.ini\.(?:canonical|new))$'
+$script:ownedOpenShimFiles = '^(?:patches\.json(?:\..+)?|early_addresses\.ini(?:\..+)?|OpenShimAssets\.ini|openshim\.ini\.(?:canonical|new))$'
 function Remove-OpenShimFolder {
     param([string]$OpenShimDir, [bool]$KeepBackups)
     if (-not (Test-Path -LiteralPath $OpenShimDir -PathType Container)) { return }
