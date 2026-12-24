@@ -141,6 +141,9 @@ namespace HookEngine
 
         // Which thread a code hold is suspending right now; see HeldThread().
         std::atomic<DWORD> g_HoldingThread{ 0 };
+        // Holds so far and the time spent suspending for them; see CodeHoldTotals().
+        std::atomic<unsigned> g_HoldCount{ 0 };
+        std::atomic<LONGLONG> g_HoldTicks{ 0 };
 
         // The other threads of this process. They are enumerated and opened
         // before anything is suspended: the snapshot allocates, and nothing
@@ -200,6 +203,10 @@ namespace HookEngine
             // GetThreadContext does not return until the suspension has taken
             // effect, so the pointer it reports is the instruction the thread
             // is about to execute.
+            // Two passes: every thread is asked to stop before the first one
+            // is waited for, so the waits overlap instead of adding up. A boot
+            // makes a few hundred writes with 30-odd threads to stop, so this
+            // counts wherever stopping one is slow, as under Proton (#1575).
             void Suspend()
             {
                 const LONGLONG suspendStart = QpcNow();
@@ -207,9 +214,14 @@ namespace HookEngine
                 m_slowTicks = 0;
                 for (Entry& thread : m_threads)
                 {
+                    g_HoldingThread.store(thread.id, std::memory_order_relaxed);
+                    RequestSuspend(thread);
+                }
+                for (Entry& thread : m_threads)
+                {
                     const LONGLONG threadStart = QpcNow();
                     g_HoldingThread.store(thread.id, std::memory_order_relaxed);
-                    SuspendOne(thread);
+                    AwaitSuspend(thread);
                     const LONGLONG took = QpcNow() - threadStart;
                     if (took > m_slowTicks)
                     {
@@ -219,6 +231,8 @@ namespace HookEngine
                 }
                 m_heldAt = QpcNow();
                 m_suspendTicks = m_heldAt - suspendStart;
+                g_HoldCount.fetch_add(1, std::memory_order_relaxed);
+                g_HoldTicks.fetch_add(m_suspendTicks, std::memory_order_relaxed);
             }
 
             // After Suspend(): the id of a thread about to execute inside
@@ -294,15 +308,19 @@ namespace HookEngine
             };
             std::vector<Entry> m_threads;
 
-            // GetThreadContext does not return until the suspension has
-            // taken effect; that wait is what a busy driver thread stretched.
-            static void SuspendOne(Entry& thread)
+            static void RequestSuspend(Entry& thread)
             {
                 thread.ip = 0;
                 // Even a future snapshot-cache mistake must not freeze
                 // the thread responsible for resuming everyone else.
                 if (thread.id == GetCurrentThreadId()) { thread.suspended = false; return; }
                 thread.suspended = SuspendThread(thread.handle) != static_cast<DWORD>(-1);
+            }
+
+            // GetThreadContext does not return until the suspension has
+            // taken effect; that wait is what a busy driver thread stretched.
+            static void AwaitSuspend(Entry& thread)
+            {
                 if (!thread.suspended)
                     return;
                 CONTEXT context = {};
@@ -442,6 +460,12 @@ namespace HookEngine
     unsigned long HeldThread()
     {
         return g_HoldingThread.load(std::memory_order_relaxed);
+    }
+
+    unsigned CodeHoldTotals(double& suspendMs)
+    {
+        suspendMs = QpcMs(g_HoldTicks.load(std::memory_order_relaxed));
+        return g_HoldCount.load(std::memory_order_relaxed);
     }
 
     FrameThreadSitesScope::FrameThreadSitesScope()

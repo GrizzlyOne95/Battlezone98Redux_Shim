@@ -89,6 +89,9 @@ namespace HookEngine
     bool IsGraphicsDriverThread(unsigned long threadId);
     // The thread a code write is suspending or holding last; 0 when none is.
     unsigned long HeldThread();
+    // How many times code writes held the other threads so far, and the total
+    // time spent suspending them.
+    unsigned CodeHoldTotals(double& suspendMs);
 
     // Declares that the code sites written in this scope are executed by the
     // frame thread alone (HUD draw calls, the simulation's damage entries),

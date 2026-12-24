@@ -56,6 +56,28 @@ bool isLink(const std::filesystem::path &path)
     return false;
 }
 
+// The directory_entry forms answer from the folder listing itself. Asking the
+// file system again for each of thousands of cache entries held up startup,
+// most of all under Proton (#1575).
+bool isLink(const std::filesystem::directory_entry &entry)
+{
+    std::error_code ec;
+    const auto type = entry.symlink_status(ec).type();
+    if (ec)
+        return true; // unreadable: treat as untouchable
+#ifdef _MSC_VER
+    if (type == std::filesystem::file_type::junction)
+        return true;
+#endif
+    return type == std::filesystem::file_type::symlink;
+}
+
+bool isDir(const std::filesystem::directory_entry &entry)
+{
+    std::error_code ec;
+    return entry.symlink_status(ec).type() == std::filesystem::file_type::directory && !ec;
+}
+
 bool isDir(const std::filesystem::path &path)
 {
     std::error_code ec;
@@ -64,21 +86,21 @@ bool isDir(const std::filesystem::path &path)
 }
 
 // Regular files only; links are never followed or counted.
-uint64_t treeBytes(const std::filesystem::path &path)
+uint64_t treeBytes(const std::filesystem::directory_entry &entry)
 {
     std::error_code ec;
-    const auto status = std::filesystem::symlink_status(path, ec);
+    const auto status = entry.symlink_status(ec);
     if (ec)
         return 0;
     if (status.type() == std::filesystem::file_type::regular)
     {
-        const auto size = std::filesystem::file_size(path, ec);
+        const auto size = entry.file_size(ec);
         return ec ? 0 : size;
     }
     if (status.type() != std::filesystem::file_type::directory)
         return 0;
     uint64_t total = 0;
-    std::filesystem::recursive_directory_iterator it(path, std::filesystem::directory_options::skip_permission_denied,
+    std::filesystem::recursive_directory_iterator it(entry.path(), std::filesystem::directory_options::skip_permission_denied,
                                                     ec),
         end;
     for (; !ec && it != end; it.increment(ec))
@@ -114,14 +136,14 @@ std::string lowerAscii(std::string s)
     return s;
 }
 
-void add(std::vector<PruneEntry> &out, const std::filesystem::path &root, const std::filesystem::path &path,
-         PruneKind kind, int64_t now)
+void add(std::vector<PruneEntry> &out, const std::filesystem::path &root,
+         const std::filesystem::directory_entry &item, PruneKind kind, int64_t now)
 {
     PruneEntry entry;
-    entry.path = path.lexically_relative(root).generic_string();
+    entry.path = item.path().lexically_relative(root).generic_string();
     entry.kind = kind;
-    entry.lastUse = lastWrite(path, now);
-    entry.bytes = treeBytes(path);
+    entry.lastUse = lastWrite(item.path(), now);
+    entry.bytes = treeBytes(item);
     out.push_back(std::move(entry));
 }
 
@@ -133,29 +155,30 @@ std::vector<PruneEntry> scan(const std::filesystem::path &root, int64_t now)
     std::filesystem::directory_iterator top(root, ec), end;
     for (; !ec && top != end; top.increment(ec))
     {
-        const auto path = top->path();
+        const auto &item = *top;
+        const auto path = item.path();
         const auto name = path.filename().string();
-        if (isLink(path))
+        if (isLink(item))
         {
-            add(out, root, path, PruneKind::Unknown, now);
+            add(out, root, item, PruneKind::Unknown, now);
             continue;
         }
         const TreeSpec *spec = nullptr;
         for (const auto &candidate : specs)
-            if (isDir(path) && name == candidate.group)
+            if (isDir(item) && name == candidate.group)
                 spec = &candidate;
         if (!spec)
         {
-            const bool material = !isDir(path) && lowerAscii(path.extension().string()) == ".material";
-            add(out, root, path, material ? PruneKind::Protected : PruneKind::Unknown, now);
+            const bool material = !isDir(item) && lowerAscii(path.extension().string()) == ".material";
+            add(out, root, item, material ? PruneKind::Protected : PruneKind::Unknown, now);
             continue;
         }
         std::error_code childEc;
         std::filesystem::directory_iterator children(path, childEc);
         for (; !childEc && children != end; children.increment(childEc))
         {
-            const auto child = children->path();
-            const auto childName = child.filename().string();
+            const auto &child = *children;
+            const auto childName = child.path().filename().string();
             if (isLink(child) || !isDir(child))
             {
                 add(out, root, child, PruneKind::Unknown, now);
@@ -172,11 +195,11 @@ std::vector<PruneEntry> scan(const std::filesystem::path &root, int64_t now)
                 continue;
             }
             std::error_code modelEc;
-            std::filesystem::directory_iterator models(child, modelEc);
+            std::filesystem::directory_iterator models(child.path(), modelEc);
             for (; !modelEc && models != end; models.increment(modelEc))
             {
-                const auto model = models->path();
-                const bool ok = !isLink(model) && isDir(model) && modelName(model.filename().string());
+                const auto &model = *models;
+                const bool ok = !isLink(model) && isDir(model) && modelName(model.path().filename().string());
                 add(out, root, model, ok ? PruneKind::ModelFolder : PruneKind::Unknown, now);
             }
         }

@@ -156,6 +156,12 @@ void TestFilesystem()
     Write(root / "readme.txt", "keep");
     Age(root / native / "deadbeef", 90);
     Age(root / native / "not-a-model", 90);
+    // A linked folder with a model's name: neither the link nor what it points
+    // at may be touched. Creating one can need a privilege; skip it then.
+    std::error_code linkEc;
+    Write(base / "outside/keep.txt", "outside");
+    Age(base / "outside", 90);
+    fs::create_directory_symlink(base / "outside", root / native / "0badcafe", linkEc);
 
     PrunePolicy policy;
     policy.maxAgeSeconds = 30 * kDay;
@@ -174,6 +180,8 @@ void TestFilesystem()
           "current fallback, casing and rally beacon shapes survive");
     Check(fs::exists(root / "openshim_gib_flesh.material") && fs::exists(root / "readme.txt"),
           "loose files survive");
+    Check(fs::exists(base / "outside/keep.txt"), "a linked folder's target is never deleted");
+    Check(linkEc || fs::is_symlink(root / native / "0badcafe"), "a link is left alone");
     Check(result.keptModels == 2, "kept model count excludes unknown and removed folders");
 
     // The expired folder, once touched, is a fresh use.

@@ -2006,6 +2006,9 @@ namespace BZROpenShim
                 RetryDeferredRuntimeHooks();
             }
         }
+        double holdMs = 0.0;
+        const unsigned holds = HookEngine::CodeHoldTotals(holdMs);
+        Log(L"[HOLD] boot code writes held the game's threads %u time(s), %.0f ms suspending in total\n", holds, holdMs);
     }
 
     // Last-resort barrier for the patch thread. A C++ exception escaping it

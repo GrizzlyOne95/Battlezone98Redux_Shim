@@ -99,6 +99,8 @@ int main()
                 "alternating patch owners complete without self-suspension");
             Require(writer.success.load(), "executable write succeeded");
         }
+    double holdMs = -1.0;
+    Require(HookEngine::CodeHoldTotals(holdMs) >= 32 && holdMs >= 0.0, "each code write counted one hold");
     for (unsigned i = 0; i < 2; ++i)
     {
         writers[i].stop.store(true); SetEvent(writers[i].start);
