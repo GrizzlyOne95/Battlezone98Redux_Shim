@@ -183,7 +183,7 @@ namespace BZROpenShim
         bool IniBorderless()
         {
             const std::string ini = DiagnosticSwitch::OpenShimIniPath();
-            return GetPrivateProfileIntA("Graphics", "BorderlessFullscreen", 0, ini.c_str()) != 0;
+            return DiagnosticSwitch::IniBool("Graphics", "BorderlessFullscreen", false, ini.c_str());
         }
 
         void ExtendList(void* list)

@@ -2,6 +2,7 @@
 #include "openshim_asset_sync.h"
 
 #include "openshim_asset_sets.h"
+#include "openshim_layout.h"
 #include "openshim_update_internal.h"
 #include "openshim_update_manifest.h"
 #include "render_profile_resources.h"
@@ -90,7 +91,7 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "No Workshop item to sync assets from: %s", error.c_str());
                 return;
             }
-            LogShimA(LogLevel::Info, kComponent, "Asset source: %s", itemDir.string().c_str());
+            LogShimA(LogLevel::Info, kComponent, "Asset source: %s", Layout::Detail::Utf8(itemDir).c_str());
 
             std::ifstream input(itemDir / L"OpenShimManifest.lua", std::ios::binary);
             const std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());

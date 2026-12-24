@@ -103,7 +103,7 @@ namespace BZROpenShim
         if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
             return;
         const std::string ini = DiagnosticSwitch::OpenShimIniPath();
-        if (GetPrivateProfileIntA("Graphics", "D3D11PrimaryMonitor", 1, ini.c_str()) == 0)
+        if (!DiagnosticSwitch::IniBool("Graphics", "D3D11PrimaryMonitor", true, ini.c_str()))
             return;
         g_DiscoveryThread = _beginthreadex(nullptr, 0, DiscoveryThreadProc, nullptr, 0, nullptr);
     }

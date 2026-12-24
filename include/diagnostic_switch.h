@@ -5,8 +5,8 @@
 //
 // An environment variable wins when it is set: its value is read with
 // BoolToken::IsTruthy, so any non-blank value other than a false word turns
-// the instrument on. Otherwise `[section] key` in openshim.ini is read as an
-// integer, and 0 or absent leaves it off — unless the caller passes a
+// the instrument on. Otherwise `[section] key` in openshim.ini is read
+// with IniBool below, and 0, a false word or absent leaves it off — unless the caller passes a
 // defaultValue for the absent case (a feature that defaults ON in its own
 // reader, like TerrainHdEnabled, must pass true). #1433
 //
@@ -59,6 +59,18 @@ namespace DiagnosticSwitch
 #endif
     }
 
+    // An on/off ini key: the BoolToken words, else the integer reading this
+    // replaced (any non-zero number is on, other text is off). #1858
+    inline bool IniBool(const char* section, const char* key, bool defaultValue, const char* iniPath)
+    {
+        char text[64] = {};
+        GetPrivateProfileStringA(section, key, "", text, static_cast<DWORD>(sizeof(text)), iniPath);
+        bool value = false;
+        if (BoolToken::TryParseIniValue(text, value))
+            return value;
+        return GetPrivateProfileIntA(section, key, defaultValue ? 1 : 0, iniPath) != 0;
+    }
+
     inline bool Requested(const char* environmentName, const char* iniSection, const char* iniKey,
                           bool defaultValue = false)
     {
@@ -69,7 +81,7 @@ namespace DiagnosticSwitch
             return BoolToken::IsTruthy(value, length);
 
         const std::string iniPath = OpenShimIniPath();
-        return GetPrivateProfileIntA(iniSection, iniKey, defaultValue ? 1 : 0, iniPath.c_str()) != 0;
+        return IniBool(iniSection, iniKey, defaultValue, iniPath.c_str());
     }
 }
 }

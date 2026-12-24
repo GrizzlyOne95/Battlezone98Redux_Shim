@@ -1806,6 +1806,15 @@ namespace BZROpenShim::RenderProfiles
             return false;
         }
 
+        // The keys name a material, not the object. A reparse of the mod group
+        // makes new Material objects that need their technique again (#1852).
+        void ForgetCompatCacheKeys()
+        {
+            CompatProbeState& state = ProbeState();
+            std::lock_guard<std::mutex> guard(state.lock);
+            state.cacheKeys.clear();
+        }
+
         Dx11Compat::CompatConfig CurrentCompatConfig()
         {
             Dx11Compat::CompatConfig config;
@@ -2640,6 +2649,7 @@ namespace BZROpenShim::RenderProfiles
                 // Before the parse: two enabled mods can declare the same
                 // material name, and the exception ends the game at startup.
                 BZROpenShim::InstallOgreMaterialCollisionGuardBeforeModableParse();
+                ForgetCompatCacheKeys();
                 EnsureEnhancedResourceGroup();
                 ReplayMissedViewportSchemes();
             }

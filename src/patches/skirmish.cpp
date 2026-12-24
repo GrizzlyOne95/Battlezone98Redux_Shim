@@ -1,6 +1,7 @@
 #include "skirmish.h"
 
 #include "bzr_hooks_internal.h"
+#include "diagnostic_switch.h"
 #include "engine_globals.h"
 #include "global_cr_assets.h"
 #include "hook_engine.h"
@@ -264,7 +265,7 @@ namespace BZROpenShim
                 const std::string ini = Layout::OpenShimIniPathA();
                 g_Config = {};
                 // On by default: it only ever acts offline (IsSinglePlayerNow).
-                g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 1, ini.c_str()) != 0;
+                g_Config.enabled = DiagnosticSwitch::IniBool("Skirmish", "Enabled", true, ini.c_str());
                 g_Config.aiTeam = SkirmishPolicy::ClampAiTeam(
                     static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", SkirmishPolicy::kDefaultAiTeam, ini.c_str())));
                 g_Config.startScrap = SkirmishPolicy::ClampStartScrap(static_cast<int>(
@@ -272,7 +273,7 @@ namespace BZROpenShim
                 ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
                 // Offline respawn while the player still has a Recycler or
                 // Factory (as a network strategy game does). Skirmish only.
-                g_RespawnEnabled = GetPrivateProfileIntA("Skirmish", "Respawn", 1, ini.c_str()) != 0;
+                g_RespawnEnabled = DiagnosticSwitch::IniBool("Skirmish", "Respawn", true, ini.c_str());
                 ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
                 ReadString(ini.c_str(), "AiPlan", "auto", g_Config.aiPlan);
                 ReadString(ini.c_str(), "PlayerShip", "", g_Config.playerShip);

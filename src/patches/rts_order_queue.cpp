@@ -505,6 +505,10 @@ namespace BZROpenShim::Hooks
                 return;
             // A rally confirm sets a rally and gives no order: keep the queues.
             const bool rallyConfirm = ProducerRallyConfirmPending();
+            // Before the order: this also clears the attack-move marks, so
+            // afterwards it would wipe the ones set below (#1853).
+            if (!rallyConfirm)
+                NoteRtsOrderQueuePlainBroadcast(panel);
             const bool isGo = (what == Q::kCmdGo && where != nullptr && !rallyConfirm &&
                                reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr);
             const bool attackMove = isGo && IsRtsAttackMoveModifierHeld();
@@ -589,8 +593,6 @@ namespace BZROpenShim::Hooks
                         ClearUnitsAttackMove(handles, n);
                 }
             }
-            if (!rallyConfirm)
-                NoteRtsOrderQueuePlainBroadcast(panel);
         }
 
         // Entered in place of `call ControlPanel::SelectNone` at 0x004A1FD7 and

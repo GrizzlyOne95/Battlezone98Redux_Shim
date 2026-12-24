@@ -1331,8 +1331,8 @@ namespace BZROpenShim
             {
                 LogShimA(LogLevel::Info, kComponent, "[DXBC-PREWARM] disabled by environment kill switch");
             }
-            else if (GetPrivateProfileIntA("Graphics", "ShaderPrewarm", 1,
-                                           DiagnosticSwitch::OpenShimIniPath().c_str()) != 0)
+            else if (DiagnosticSwitch::IniBool("Graphics", "ShaderPrewarm", true,
+                                           DiagnosticSwitch::OpenShimIniPath().c_str()))
             {
                 g_ManifestPath = (dir.parent_path() / DxbcPrewarm::kManifestFileName).wstring();
                 LoadManifest();

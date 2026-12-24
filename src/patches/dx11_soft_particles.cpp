@@ -1078,7 +1078,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
     void InitializeDx11SoftParticles()
     {
         const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
-        const bool fade = GetPrivateProfileIntA(kIniSection, kIniKey, 0, iniPath.c_str()) != 0;
+        const bool fade = DiagnosticSwitch::IniBool(kIniSection, kIniKey, false, iniPath.c_str());
         const bool fog = DiagnosticSwitch::Requested("OPENSHIM_DX11_VOLUMETRIC_FOG", kIniSection, "VolumetricFog");
         const bool requested = fade || fog;
         g_ShutdownRequested.store(false, std::memory_order_release);
@@ -1088,6 +1088,17 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             LogShimA(LogLevel::Info, kComponent,
                 "[SOFTPART] sprite pass requested (SoftParticles fade %s, %.1f m; VolumetricFog sprite fog %s); waits for Direct3D 11 with the Enhanced profile",
                 fade ? "on" : "off", Soft::kFadeDistance, fog ? "on" : "off");
+    }
+
+    void ReloadDx11SoftParticlesConfig()
+    {
+        const bool fog = DiagnosticSwitch::Requested("OPENSHIM_DX11_VOLUMETRIC_FOG", kIniSection, "VolumetricFog");
+        const bool requested = fog || g_FadeRequested.load(std::memory_order_acquire);
+        if (g_Requested.exchange(requested, std::memory_order_acq_rel) == requested)
+            return;
+        g_ProgramCheckDue.store(true, std::memory_order_release);
+        LogShimA(LogLevel::Info, kComponent, "[SOFTPART] options: sprite pass %s (VolumetricFog %s)",
+            requested ? "on" : "off", fog ? "on" : "off");
     }
 
     void ShutdownDx11SoftParticles()

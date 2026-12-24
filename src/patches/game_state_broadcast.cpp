@@ -285,22 +285,25 @@ namespace BZROpenShim
                 MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.c_str(),
                                     static_cast<int>(url.size()), wideUrl.data(), wideLength);
 
+                // WinHttpCrackUrl only knows http and https (#1856), so it
+                // gets the same address under the matching scheme.
+                bool secure = false;
+                std::wstring httpUrl;
+                if (!Policy::WebSocketUrlToHttp(wideUrl, httpUrl, secure))
+                {
+                    error = "URL scheme must be ws or wss";
+                    return false;
+                }
+
                 URL_COMPONENTS parts{};
                 parts.dwStructSize = sizeof(parts);
                 parts.dwSchemeLength = static_cast<DWORD>(-1);
                 parts.dwHostNameLength = static_cast<DWORD>(-1);
                 parts.dwUrlPathLength = static_cast<DWORD>(-1);
                 parts.dwExtraInfoLength = static_cast<DWORD>(-1);
-                if (!api->crackUrl(wideUrl.c_str(), 0, 0, &parts) || !parts.lpszScheme || !parts.lpszHostName)
+                if (!api->crackUrl(httpUrl.c_str(), 0, 0, &parts) || !parts.lpszHostName)
                 {
                     error = "could not parse WebSocket URL";
-                    return false;
-                }
-                const std::wstring scheme(parts.lpszScheme, parts.dwSchemeLength);
-                const bool secure = _wcsicmp(scheme.c_str(), L"wss") == 0;
-                if (!secure && _wcsicmp(scheme.c_str(), L"ws") != 0)
-                {
-                    error = "URL scheme must be ws or wss";
                     return false;
                 }
                 const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);

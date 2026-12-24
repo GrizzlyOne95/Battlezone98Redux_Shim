@@ -137,19 +137,21 @@ bool ReadShimBool(const char* name, bool defaultValue)
     return BZROpenShim::BoolToken::TryParse(raw, len, value) ? value : defaultValue;
 }
 
-std::string MultiIniPath()
+// Wide on purpose: a game folder the ANSI code page cannot spell makes
+// path::string() throw (#1849).
+std::filesystem::path MultiIniPath()
 {
-    return (GetMainModuleDirectory() / "multi.ini").string();
+    return GetMainModuleDirectory() / L"multi.ini";
 }
 
 bool LoadLocalSetting()
 {
-    return GetPrivateProfileIntA("multi", "anyNation", 1, MultiIniPath().c_str()) != 0;
+    return GetPrivateProfileIntW(L"multi", L"anyNation", 1, MultiIniPath().c_str()) != 0;
 }
 
 void SaveLocalSetting(bool on)
 {
-    WritePrivateProfileStringA("multi", "anyNation", on ? "1" : "0", MultiIniPath().c_str());
+    WritePrivateProfileStringW(L"multi", L"anyNation", on ? L"1" : L"0", MultiIniPath().c_str());
 }
 
 // Lobby ownership: the lobby's owner id equals our own id. record+0xB0, CNetGameLobby::IsOwner
