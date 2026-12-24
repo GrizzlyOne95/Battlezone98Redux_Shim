@@ -54,11 +54,13 @@
 // Mods also throw other classes as a spray bomb (#1539: BZP's MITS Mine is a
 // MagnetMine, its M-Curtain an i76building2), and those diverged the same way.
 // The deploy position is announced whatever was built. A MagnetMine is also
-// tracked, so it is moved if already built and its kill is synced: it derives
-// from Building, so its damage death sets the same flags and Mine::Simulate
-// removes it on 0x200. Its lifespan expiry sets 0x280, never 0x01000000, so
-// each peer still expires its own copy. Other classes have no destructor hook
-// to drop a stale pointer, so they are announced but not tracked.
+// tracked, so it is moved if already built. Its kill is neither sent nor
+// applied (#1864). BZP's script calls SetLocal on the thrower's MITS Mine every
+// 0.5 s, which gives every other peer a second, networked copy, and it kills any
+// MITS within 75 m of a new one, so that copy kills the peer's own. Syncing that
+// kill took the thrower's mine too. Builds 1.0.0.96 to 1.0.0.102 send it, so it
+// must be ignored here as well. Other classes have no destructor hook to drop a
+// stale pointer, so they are announced but not tracked.
 //
 // Every engine address is a named row in scripts/patches.json.
 
@@ -111,7 +113,6 @@ namespace BZROpenShim
             // MAT_3D posit doubles.
             constexpr uintptr_t kMatrixPositOffset = 0x28; // +0x28/+0x30/+0x38
             constexpr uint32_t kDeadMask = 0x01000200u;
-            constexpr uint32_t kDamageDeathFlag = 0x01000000u;
 
             constexpr size_t kDtorSlot = 0;
             constexpr ULONGLONG kPendingLifeMs = 60000;
@@ -300,6 +301,12 @@ namespace BZROpenShim
                 uint32_t vtable = 0;
                 return building && SafeReadU32(building, vtable) &&
                        (vtable == g_SprayVtable || (g_MagnetVtable && vtable == g_MagnetVtable));
+            }
+
+            bool IsMagnetMine(uintptr_t building)
+            {
+                uint32_t vtable = 0;
+                return g_MagnetVtable && building && SafeReadU32(building, vtable) && vtable == g_MagnetVtable;
             }
 
             bool ReadObj76(uintptr_t building, uintptr_t& obj76)
@@ -509,6 +516,8 @@ namespace BZROpenShim
                     if (it != g_ByKey.end())
                     {
                         building = it->second.building;
+                        if (IsMagnetMine(building))
+                            return true; // an older peer's kill (#1864)
                         // Mark before the flags change so the dead-gate does not echo.
                         it->second.remoteKilled = true;
                     }
@@ -765,7 +774,7 @@ namespace BZROpenShim
                 const auto pendingKill = g_PendingKill.find(key);
                 if (pendingKill != g_PendingKill.end())
                 {
-                    killNow = GetTickCount64() - pendingKill->second <= kPendingLifeMs;
+                    killNow = !IsMagnetMine(ptr) && GetTickCount64() - pendingKill->second <= kPendingLifeMs;
                     g_PendingKill.erase(pendingKill);
                     entry.remoteKilled = killNow;
                 }
@@ -781,17 +790,6 @@ namespace BZROpenShim
                 if (ReadDoubles(obj76 + kObj76PositOffset, pos))
                     BroadcastDeploy(source, ordId, pos);
             }
-        }
-
-        void OnMagnetMineSimulate(void* mine)
-        {
-            if (!g_Active.load(std::memory_order_acquire) || !g_MagnetVtable || !mine || !IsNetGame())
-                return;
-            uintptr_t obj76 = 0;
-            uint32_t flags = 0;
-            if (ReadObj76(reinterpret_cast<uintptr_t>(mine), obj76) && ReadFlags(obj76, flags) &&
-                (flags & kDamageDeathFlag))
-                OnSplinterDead(mine);
         }
 
         void __cdecl OnSplinterDead(void* sprayBuilding)

@@ -581,8 +581,8 @@ SplinterUndead = 1
 ; packets use the shared Net::Receive dispatcher, so peers without the fix
 ; ignore them like any unknown tag. Needs SplinterUndead on for the kill to stop
 ; the payload; with SplinterUndead off the building dies but keeps firing.
-; Mods that throw something else the same way get it too: the deploy position
-; for anything thrown, and the kill as well for magnet mines (BZP's MITS Mine).
+; Mods that throw something else the same way (BZP's MITS Mine) get the deploy
+; position too, but not the kill: that is for splinters only.
 ; GOG Redux 2.2.301 only; stands down on any other build or if a site does
 ; not match. No effect in single player.
 ; Accepted: boolean. Default: ON.

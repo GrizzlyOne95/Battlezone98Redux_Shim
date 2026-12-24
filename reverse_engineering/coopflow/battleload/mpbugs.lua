@@ -58,8 +58,18 @@ end
 
 -- A handle that leaves AllObjects closes its record; a new handle opens one,
 -- so a consumed explosive rebuilt from network state shows as a second record.
+-- After BugMitsHealth(), each peer raises a thrown mine to 1500 health for its
+-- first 2 s, and the thrower's peer calls SetLocal on it every 0.5 s, as BZP's
+-- script does for its MITS Mine (#1864). SetLocal gives every other peer a second,
+-- networked copy; BZP's CreateObject kills any other mine within 75 m of a new one,
+-- so that copy kills the peer's own.
+local mitsHealth, mitsLocalAt = false, 0
+function BugMitsHealth() mitsHealth = true; return {on = true} end
+
 local function trackExplosives()
     local now, seen = GetTime(), {}
+    local claim = mitsHealth and now >= mitsLocalAt
+    if claim then mitsLocalAt = now + 0.5 end
     for h in AllObjects() do
         local kind = explosiveKind(h)
         if kind then
@@ -71,9 +81,27 @@ local function trackExplosives()
                      x = round(p.x), y = round(p.y), z = round(p.z)}
                 tracked[h] = r
                 lifetimes[#lifetimes + 1] = r
+                if mitsHealth and kind == "splinter" then
+                    for other, o in pairs(tracked) do
+                        if other ~= h and o.kind == kind and IsAlive(other) and GetDistance(other, h) < 75 then
+                            Damage(other, 999999); o.killedByNew = now
+                        end
+                    end
+                end
                 if kind == "daywrecker" and pendingLaunch then pendingLaunch.seen = pendingLaunch.seen + 1 end
             end
             r.last, r.lastX, r.lastY, r.lastZ = now, round(p.x), round(p.y), round(p.z)
+            if mitsHealth and kind == "splinter" then
+                r.firstHealth = r.firstHealth or round(GetCurHealth(h))
+                if now - r.first < 2 and GetMaxHealth(h) < 1500 then
+                    SetMaxHealth(h, 1500); SetCurHealth(h, 1500); r.raised = now
+                end
+                r.lastHealth = round(GetCurHealth(h))
+                r.team = GetTeamNum(h)
+                if claim and r.team == GetTeamNum(GetPlayerHandle()) then
+                    SetLocal(h); r.claims = (r.claims or 0) + 1; r.claimed = r.claimed or now
+                end
+            end
         end
     end
     for h, r in pairs(tracked) do
@@ -124,6 +152,8 @@ local function serviceLaunches()
             M.fire.timedOut = true; pendingFire = nil
         elseif GetCurAmmo(f.shooter) < f.ammo then
             M.fire.firedAt = GetTime(); pendingFire = nil
+            -- A mine must land on open ground, not on the tank it was aimed at.
+            if mitsHealth and IsAlive(f.target) then RemoveObject(f.target) end
         elseif IsAlive(f.target) then
             FireAt(f.shooter, f.target)
         end

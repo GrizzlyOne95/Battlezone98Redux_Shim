@@ -61,9 +61,11 @@ param([ValidateSet('host','guest')][string]$Launcher = 'host',
       # right after it appears there; none leaves it to run out.
       [ValidateSet('none','launcher','receiver')][string]$KillSplinter = 'none',
       # gsplmag throws a magnet mine (magpull) as a spray bomb, as BZP's MITS Mine does (#1539).
+      # gsplmit is the same with BZP's landing blast and mine script; the thrower's mine
+      # must outlive the landing (#1864). Use -SplinterDistances 150,180: closer witnesses stop the shot or take the blast.
       # gsplchn deploys a Splinter that fires four stock Splinter bombs (one lifetime each,
       # so 4 on every peer is right); gsplpop one that fires Poppers (SplinterPayloadLocal).
-      [ValidateSet('gsplint','gsplmag','gsplchn','gsplpop')][string]$SplinterWeapon = 'gsplint',
+      [ValidateSet('gsplint','gsplmag','gsplmit','gsplchn','gsplpop')][string]$SplinterWeapon = 'gsplint',
       # damage: Lua Damage on the killer only (local, not networked). fire: a
       # gunner tank on the killer shoots it with networked cannon fire.
       [ValidateSet('damage','fire')][string]$KillMethod = 'damage',
@@ -187,6 +189,7 @@ foreach ($w in $weapons) {
             $done = Wait-Site $L $w (120 + 30 * ($Burst - 1)) { param($s) @(Get-Lifetimes $s 'daywrecker' | Where-Object { $_.gone }).Count -ge $Burst }
             if (-not $done) { throw "$Burst Daywrecker(s) did not all detonate on the launcher c$L in time (launch $((Get-Site $L $w 'poll').launch | ConvertTo-Json -Compress))" }
         } else {
+            if ($SplinterWeapon -eq 'gsplmit') { foreach ($i in $C) { Invoke-CRFlow $i 'return BugMitsHealth()' | Out-Null } }
             $fire = Invoke-CRFlow $L "return BugFireSplinter($($site.x), $($site.z), 100, '$SplinterWeapon')"
             if ($fire.weapon -notmatch $SplinterWeapon) { throw "shooter has no Splinter in slot 3 ($($fire.weapon))" }
             $script:splinterFire = $fire
@@ -269,7 +272,8 @@ foreach ($w in $weapons) {
             heightsVsHostBefore = (Get-MaxAbsDiff $hostBeforeHeights $hb); heightsVsHostAfter = (Get-MaxAbsDiff $hostAfterHeights $ha)
             ownWitnesses = $own; mpauth = (Get-MpauthCounts $i) }
         Add-CRFlowCheck "${w} reached c$i ($($lives.Count) lifetime(s))" ([bool]$lives.Count) $detail
-        $launched = if ($w -eq 'daywrecker') { $Burst } else { 1 }
+        # gsplmit: the thrower's SetLocal adds a networked copy on every other peer.
+        $launched = if ($w -eq 'daywrecker') { $Burst } elseif ($SplinterWeapon -eq 'gsplmit') { 2 } else { 1 }
         if ($i -ne $L) {
             Add-DuplicateCheck "no duplicate ${w} lifetime on receiver c$i ($($lives.Count) for $launched launched)" ($lives.Count -le $launched) $detail
         }
@@ -322,6 +326,10 @@ foreach ($w in $weapons) {
             if ($i -eq $L) { $detail.target = $targetDetail }
             $role = if ($i -eq $L) { 'launcher' } else { 'receiver' }
             Add-CRFlowCheck "observed on $role c${i}: $($lives.Count) Splinter lifetime(s) ($(@($times | ForEach-Object { "$($_.duration) s" }) -join ', ')); own witnesses lost $ownLoss" $true $detail
+            if ($SplinterWeapon -eq 'gsplmit' -and $i -eq $L) {
+                $longest = (@($lives | Where-Object { $null -ne $_.gone } | ForEach-Object { $_.gone - $_.first }) + 0 | Measure-Object -Maximum).Maximum
+                Add-CRFlowCheck "the thrower's mine on c$i outlived its landing ($([math]::Round($longest, 2)) s, at least 3)" ($longest -ge 3) @{ lifetimes = $lives }
+            }
             if ($kill) {
                 $kt = $kill.peerTimes["c$i"]
                 $offsets = @($lives | Where-Object { $null -ne $_.gone } | ForEach-Object { [math]::Round($_.gone - $kt, 2) })
