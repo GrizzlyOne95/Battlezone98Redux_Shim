@@ -203,10 +203,6 @@ namespace HookEngine
             // GetThreadContext does not return until the suspension has taken
             // effect, so the pointer it reports is the instruction the thread
             // is about to execute.
-            // Two passes: every thread is asked to stop before the first one
-            // is waited for, so the waits overlap instead of adding up. A boot
-            // makes a few hundred writes with 30-odd threads to stop, so this
-            // counts wherever stopping one is slow, as under Proton (#1575).
             void Suspend()
             {
                 const LONGLONG suspendStart = QpcNow();
@@ -214,14 +210,9 @@ namespace HookEngine
                 m_slowTicks = 0;
                 for (Entry& thread : m_threads)
                 {
-                    g_HoldingThread.store(thread.id, std::memory_order_relaxed);
-                    RequestSuspend(thread);
-                }
-                for (Entry& thread : m_threads)
-                {
                     const LONGLONG threadStart = QpcNow();
                     g_HoldingThread.store(thread.id, std::memory_order_relaxed);
-                    AwaitSuspend(thread);
+                    SuspendOne(thread);
                     const LONGLONG took = QpcNow() - threadStart;
                     if (took > m_slowTicks)
                     {
@@ -308,19 +299,15 @@ namespace HookEngine
             };
             std::vector<Entry> m_threads;
 
-            static void RequestSuspend(Entry& thread)
+            // GetThreadContext does not return until the suspension has
+            // taken effect; that wait is what a busy driver thread stretched.
+            static void SuspendOne(Entry& thread)
             {
                 thread.ip = 0;
                 // Even a future snapshot-cache mistake must not freeze
                 // the thread responsible for resuming everyone else.
                 if (thread.id == GetCurrentThreadId()) { thread.suspended = false; return; }
                 thread.suspended = SuspendThread(thread.handle) != static_cast<DWORD>(-1);
-            }
-
-            // GetThreadContext does not return until the suspension has
-            // taken effect; that wait is what a busy driver thread stretched.
-            static void AwaitSuspend(Entry& thread)
-            {
                 if (!thread.suspended)
                     return;
                 CONTEXT context = {};
