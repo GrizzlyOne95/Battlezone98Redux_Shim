@@ -150,8 +150,10 @@ namespace BZROpenShim
                             std::memcpy(edit.patched, edit.stock, edit.size);
                             std::memcpy(edit.patched + edit.size - sizeof(operand), &operand, sizeof(operand));
                         }
-                        if (!ExpectedBytesMatchAt(edit.address, edit.stock, edit.size))
+                        else if (!ExpectedBytesMatchAt(edit.address, edit.stock, edit.size))
+                        {
                             return false;
+                        }
                     }
                     return true;
                 }
