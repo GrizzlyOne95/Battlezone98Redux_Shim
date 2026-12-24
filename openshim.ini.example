@@ -2696,7 +2696,12 @@ PlayerShip =
 ;   units = AiPlan builds; aiCore manages the units (squads, special weapons).
 ;   full  = no AiPlan; aiCore builds the base, outposts and defenses, chooses
 ;           production and attacks. Without CR it falls back to AiPlan.
-; Accepted: aip, units, full. Default: units.
+;   strategy = Strategy Simulator (experimental): like full, but the AI plays by
+;           the player's rules: the same start scrap at every difficulty, no free
+;           scrap, pilots or units, ten slots per unit group, and no help finding
+;           scrap. Needs a Campaign Reimagined version that knows this mode;
+;           otherwise it falls back to AiPlan.
+; Accepted: aip, units, full, strategy. Default: units.
 AiMode = units
 
 ; Whether an AI run by aiCore (AiMode units or full) may build Day Wreckers:

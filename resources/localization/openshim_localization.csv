@@ -1209,6 +1209,8 @@ openshim_ui:rts_range_label_weapon~WEAPON RANGE~~~~~~
 openshim_ui:rts_range_label_radar~RADAR RANGE~~~~~~
 openshim_ui:rts_range_label_mine~MINE TRIGGER~~~~~~
 openshim_ui:skirmish_note_nocr~Needs Campaign Reimagined: plan used.~~~~~~
+openshim_ui:skirmish_note_oldcr~Update Campaign Reimagined: plan used.~~~~~~
+openshim_ui:skirmish_note_strategy~Experimental: AI plays by your rules.~~~~~~
 openshim_ui:skirmish_note_basic~Classic AI that follows its build plan.~~~~~~
 openshim_ui:skirmish_note_dynamic~Plan builds the base; aiCore leads units.~~~~~~
 openshim_ui:skirmish_note_advanced~aiCore builds, expands and attacks.~~~~~~
