@@ -307,7 +307,9 @@ namespace BZROpenShim
                     {
                         if (std::strncmp(name, g_Restored[i].c_str(), Data::kNameSize - 1) != 0)
                             continue;
-                        g_PanelRemove(self, name);
+                        // The stored 15-character name: stock Remove compares 16, so
+                        // a longer script name matches only with ObjectiveRemoveNameCompare.
+                        g_PanelRemove(self, g_Restored[i].c_str());
                         g_Restored.erase(g_Restored.begin() + static_cast<std::ptrdiff_t>(i));
                         break;
                     }

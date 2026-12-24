@@ -40,6 +40,7 @@ function Update()
       GiveWeapon(S.shooters[i], "gmasgren", 1); GiveWeapon(S.shooters[i], "gmasgren", 2)
     end
     AddObjective("sbug1", "green", 8, "Script text one"); AddObjective("sbug2", "red", 8, "Script text two")
+    AddObjective("sbug_name_over_15", "white", 8, "Long name, once only")
     say("comment odf: speed=" .. read("sbcmt.odf", "speed") .. " (want -1) other=" .. read("sbcmt.odf", "other") .. " (want 7)")
     say("long name odf: value=" .. read("sblongname1.odf", "value") .. " (want 5)")
     if LONG_LABEL then SetLabel(me, string.rep("a", 48)); say("48-character label set") end
@@ -49,6 +50,7 @@ function Update()
   local t = math.floor(GetTime() - t0); if t == last then return end; last = t
   if S.loaded then
     for i = 1, PAIRS do if IsValid(S.shooters[i]) then RemoveObject(S.shooters[i]) end end
+    if t == 3 then AddObjective("sbug_name_over_15", "white", 60, "Long name, once only") end
     if t % 4 == 0 then say("after load t=" .. t .. " teams " .. teams()) end
     if DEBRIEF and t == 14 and not ended then ended = true; FailMission(GetTime() + 1, "bd06lsed.des") end
   else
