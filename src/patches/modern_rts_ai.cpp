@@ -255,6 +255,7 @@ namespace BZROpenShim::Hooks
         P::AttackMoveTable g_AttackMoveTable;
         P::DangerZoneTable g_DangerZones;
         P::ScrapBlacklistTable g_ScrapBlacklist;
+        P::ProactiveRetreatLimiter g_ProactiveRetreats;
         P::StuckEscapeTracker g_StuckTracker;
         FocusFireRecord g_FocusRecords[kMaxFocusRecords] = {};
         AttackerArcRecord g_AttackerRecords[kMaxAttackerRecords] = {};
@@ -1102,7 +1103,8 @@ namespace BZROpenShim::Hooks
             // would retreat to, as in the stock retreat: inside base defenses
             // it keeps harvesting instead of abandoning scrap at the
             // Recycler's feet (#1452). With nothing left there is nowhere to
-            // go and it keeps harvesting too.
+            // go and it keeps harvesting too. AI teams' scavengers do this once
+            // per cooldown (ProactiveRetreatLimiter); a player can move theirs.
             float probeRangeSq = 100.0f * 100.0f;
             void* enemy = SafeGetEnemyWithin(craft, probeRangeSq);
             if (enemy && ObjectAlive(enemy))
@@ -1113,8 +1115,11 @@ namespace BZROpenShim::Hooks
                 if (shelter && SafeGetPosition(enemy, ex, ey, ez) && SafeGetPosition(shelter, baseX, baseY, baseZ) &&
                     (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f)
                 {
+                    const bool limited = !IsPlayerTeam(craft);
                     {
                         std::lock_guard<std::mutex> lock(g_StateMutex);
+                        if (limited && !g_ProactiveRetreats.TryRetreat(scavHandle, now))
+                            return;
                         g_DangerZones.Record(myTeam, ex, ez, 115.0f, now, 45.0f);
                         if (scrapHandle != 0)
                             g_ScrapBlacklist.Blacklist(scavHandle, scrapHandle, now, 45.0f);
@@ -1393,6 +1398,7 @@ namespace BZROpenShim::Hooks
             g_AttackMoveTable.ClearAll();
             g_DangerZones.Clear();
             g_ScrapBlacklist.Clear();
+            g_ProactiveRetreats.Clear();
             g_StuckTracker.Clear();
             for (auto& r : g_FocusRecords)
                 r = {};

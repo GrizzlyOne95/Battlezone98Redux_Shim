@@ -503,6 +503,53 @@ namespace BZROpenShim::ModernRtsAiPolicy
         ScrapBlacklistEntry m_entries[kMaxScrapBlacklist] = {};
     };
 
+    // An AI team's scavenger turns back for an enemy near its route once, then
+    // not again for kProactiveRetreatCooldownSec: time to drive home, set off
+    // again and get past. Without the limit an enemy that stays put sends it
+    // home on every trip and the team's economy stops.
+    inline constexpr float kProactiveRetreatCooldownSec = 120.0f;
+
+    class ProactiveRetreatLimiter
+    {
+    public:
+        void Clear()
+        {
+            for (auto& e : m_entries)
+                e = {};
+        }
+
+        // True, and starts the cooldown, when this scavenger may retreat now.
+        bool TryRetreat(uint32_t scavHandle, float now)
+        {
+            if (scavHandle == 0)
+                return false;
+            Entry* slot = &m_entries[0];
+            for (auto& e : m_entries)
+            {
+                if (e.scavHandle == scavHandle)
+                {
+                    // now < e.at: the game clock went back (loaded save).
+                    if (now >= e.at && now - e.at < kProactiveRetreatCooldownSec)
+                        return false;
+                    slot = &e;
+                    break;
+                }
+                if (slot->scavHandle != 0 && (e.scavHandle == 0 || e.at < slot->at))
+                    slot = &e;
+            }
+            *slot = { scavHandle, now };
+            return true;
+        }
+
+    private:
+        struct Entry
+        {
+            uint32_t scavHandle = 0;
+            float at = 0.0f;
+        };
+        Entry m_entries[64] = {};
+    };
+
     struct StuckEscapeEntry
     {
         uint32_t unitHandle = 0;
