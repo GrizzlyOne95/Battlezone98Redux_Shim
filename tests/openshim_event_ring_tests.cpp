@@ -1,7 +1,6 @@
 // openshim_event_ring_tests.cpp -- drop policy of the in-process event queue
 // (#1778): a burst of damage events must not cost a session event.
 #include "openshim_event_ring.h"
-#include "openshim_events.h"
 #include "test_check.h"
 #include <memory>
 

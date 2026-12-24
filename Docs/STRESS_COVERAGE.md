@@ -20,6 +20,8 @@ Key = first cell of the row up to its first ` (`.
 | Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
+| Missing-asset and missing-path crash guards | none:only an order or ODF that crashes stock reaches them |
+| Mesh parts with no bone assignments | none:only a mesh that crashes stock reaches it |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Graphics quality presets | features:ui |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |

@@ -12,6 +12,13 @@
 
 namespace BZROpenShim
 {
+    // Capacity is fixed at compile time so the dispatch ring never allocates.
+    // A multiplayer map load queues about 440 events before the first drain.
+    inline constexpr size_t kInProcessEventQueueCapacity = 1024;
+    // SimDamage and SimDamageApplied stop here; the rest is kept for session,
+    // kill and lifecycle events.
+    inline constexpr size_t kInProcessDamageEventLimit = 768;
+
     // Oldest first. A full queue drops the newest record: dropping the oldest
     // would let a burst erase the session transition a sink needs.
     //
