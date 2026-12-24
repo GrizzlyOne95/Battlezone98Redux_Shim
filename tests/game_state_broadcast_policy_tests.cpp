@@ -114,6 +114,19 @@ int main()
     Check(NextReconnectDelayMs(16000) == kMaxReconnectDelayMs, "reconnect: capped at 30 s");
     Check(NextReconnectDelayMs(kMaxReconnectDelayMs) == kMaxReconnectDelayMs, "reconnect: stays at 30 s");
 
+    // WebSocket address to the http form WinHTTP parses.
+    {
+        std::wstring http;
+        bool secure = true;
+        Check(WebSocketUrlToHttp(L"ws://127.0.0.1:8080/feed?a=1", http, secure) && !secure &&
+                  http == L"http://127.0.0.1:8080/feed?a=1", "url: ws");
+        Check(WebSocketUrlToHttp(L"WSS://host/x", http, secure) && secure && http == L"https://host/x", "url: wss");
+        Check(!WebSocketUrlToHttp(L"http://host", http, secure), "url: http refused");
+        Check(!WebSocketUrlToHttp(L"wsx://host", http, secure), "url: other scheme refused");
+        Check(!WebSocketUrlToHttp(L"host:80", http, secure) && !WebSocketUrlToHttp(L"", http, secure),
+              "url: no scheme refused");
+    }
+
     // stream_start.
     Check(FormatStreamStart(1234, "misn04") ==
               "{\"schema\":\"openshim.game_state\",\"version\":1,\"kind\":\"stream_start\",\"pid\":1234,\"map\":\"misn04\"}",

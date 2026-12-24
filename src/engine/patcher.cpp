@@ -1,6 +1,7 @@
 // patcher.cpp
 // BZR Open Shim - runtime patcher implementation
 #include "patcher.h"
+#include "diagnostic_switch.h"
 #include "planet_video.h"
 #include "multg_spawn_path_guard.h"
 #include "sky_cloud_order.h"
@@ -259,7 +260,7 @@ namespace BZROpenShim
     static bool AutoSaveEnabledForStartup() {
         const std::string ini = Layout::OpenShimIniPathA();
         if (ini.empty()) return false;
-        return GetPrivateProfileIntA("AutoSave", "Enabled", 0, ini.c_str()) != 0;
+        return BZROpenShim::DiagnosticSwitch::IniBool("AutoSave", "Enabled", false, ini.c_str());
     }
 
     // The stock startup shell will happily resume the most recent save, and

@@ -4784,6 +4784,24 @@ namespace BZROpenShim
             return nullptr;
         }
 
+        bool IsActiveFragmentPieceSuppressed(const char* geomName)
+        {
+            const SuppressedChunkPiece* piece = FindSuppressedChunkPiece(geomName);
+            if (!piece)
+                return false;
+            static volatile long s_SuppressedPieceLogBudget = 32;
+            if (InterlockedDecrement(&s_SuppressedPieceLogBudget) >= 0)
+            {
+                LogChunkDiagnostic(
+                    "chunkmesh",
+                    L"[CHUNKMESH] suppressed geom=%hs odf=%hs reason=%hs\n",
+                    geomName,
+                    g_ActiveFragmentSourceOdfName,
+                    piece->reason);
+            }
+            return true;
+        }
+
         static bool ResolveTrackedChunkPayload(
             const ChunkObjectLinkProbe& probe,
             const char* preferredMeshName,
@@ -4835,20 +4853,10 @@ namespace BZROpenShim
             // Before a slot is taken: no slot means no mesh and no billboard,
             // which is the whole point -- an empty payload name still draws a
             // billboard sprite.
-            if (const SuppressedChunkPiece* suppressed = FindSuppressedChunkPiece(geomName))
-            {
-                static volatile long s_SuppressedPieceLogBudget = 32;
-                if (InterlockedDecrement(&s_SuppressedPieceLogBudget) >= 0)
-                {
-                    LogChunkDiagnostic(
-                        "chunkmesh",
-                        L"[CHUNKMESH] suppressed geom=%hs odf=%hs reason=%hs\n",
-                        geomName,
-                        g_ActiveFragmentSourceOdfName,
-                        suppressed->reason);
-                }
+            const ChunkResolvedBindingEntry* const suppressionBinding =
+                FindChunkResolvedBindingEntryForGeom(objectBytes, geomName);
+            if (suppressionBinding && suppressionBinding->suppressed)
                 return;
-            }
 
             if (g_ChunkProxySlots.size() != g_ChunkProxyCapacity)
                 g_ChunkProxySlots.resize(g_ChunkProxyCapacity);

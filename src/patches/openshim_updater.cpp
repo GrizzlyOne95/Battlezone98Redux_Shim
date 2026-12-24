@@ -322,7 +322,20 @@ namespace BZROpenShim
                         decoded.push_back(raw[rawIndex]);
                     }
                     if (!decoded.empty())
-                        libraries.insert(std::filesystem::path(decoded));
+                        {
+                        // Steam writes this file as UTF-8 (#1850). Skip an
+                        // entry that does not convert.
+                        std::wstring wide;
+                        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            decoded.data(), static_cast<int>(decoded.size()), nullptr, 0);
+                        if (length > 0)
+                        {
+                            wide.resize(static_cast<size_t>(length));
+                            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                decoded.data(), static_cast<int>(decoded.size()), wide.data(), length);
+                            libraries.insert(std::filesystem::path(wide));
+                        }
+                    }
                     cursor = end + 1;
                 }
             }

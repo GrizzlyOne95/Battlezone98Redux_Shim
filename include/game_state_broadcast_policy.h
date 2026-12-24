@@ -48,6 +48,21 @@ namespace BZROpenShim::GameStateBroadcastPolicy
 
     inline const char* ViewName(View view) { return view == View::AllTeams ? "all_teams" : "own_team"; }
 
+    // Rewrites a ws:// or wss:// address to http:// or https://, the only
+    // schemes WinHttpCrackUrl accepts (#1856). False for any other scheme.
+    inline bool WebSocketUrlToHttp(const std::wstring& url, std::wstring& httpUrl, bool& secure)
+    {
+        const size_t colon = url.find(L"://");
+        if (colon != 2 && colon != 3)
+            return false;
+        const auto is = [&url](size_t i, wchar_t lower) { return url[i] == lower || url[i] == lower - 32; };
+        if (!is(0, L'w') || !is(colon - 1, L's') || (colon == 3 && !is(1, L's')))
+            return false;
+        secure = colon == 3;
+        httpUrl = (secure ? L"https" : L"http") + url.substr(colon);
+        return true;
+    }
+
     // Raises a configured delay to the floor and caps it at the ceiling.
     inline uint32_t ClampMultiplayerDelaySec(long long seconds)
     {

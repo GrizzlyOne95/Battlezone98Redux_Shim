@@ -10,6 +10,7 @@
 
 #include "autosave.h"
 #include "bzr_hooks_internal.h"
+#include "diagnostic_switch.h"
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "engine_globals.h"
@@ -334,10 +335,10 @@ namespace BZROpenShim
             const std::filesystem::path& iniPath = Layout::OpenShimIniPath();
             const std::string ini = Layout::OpenShimIniPathA();
 
-            g_config.enabled = GetPrivateProfileIntA("AutoSave", "Enabled", 0, ini.c_str()) != 0;
-            g_config.backupExisting = GetPrivateProfileIntA("AutoSave", "BackupExisting", 1, ini.c_str()) != 0;
+            g_config.enabled = DiagnosticSwitch::IniBool("AutoSave", "Enabled", false, ini.c_str());
+            g_config.backupExisting = DiagnosticSwitch::IniBool("AutoSave", "BackupExisting", true, ini.c_str());
             g_config.respectExternalAutoSave =
-                GetPrivateProfileIntA("AutoSave", "RespectExternalAutoSave", 1, ini.c_str()) != 0;
+                DiagnosticSwitch::IniBool("AutoSave", "RespectExternalAutoSave", true, ini.c_str());
 
             const DWORD intervalSeconds = ReadIniDword(
                 iniPath, "IntervalSeconds", kDefaultIntervalSeconds, 10, 3600);

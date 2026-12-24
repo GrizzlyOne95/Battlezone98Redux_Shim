@@ -95,6 +95,20 @@ namespace
         CHECK(IsTruthy("offf"));
     }
 
+    void TestIniValueReadsTheFirstWord()
+    {
+        bool value = false;
+        CHECK(BZROpenShim::BoolToken::TryParseIniValue("on ; a note", value) && value);
+        CHECK(BZROpenShim::BoolToken::TryParseIniValue(" True;note", value) && value);
+        CHECK(BZROpenShim::BoolToken::TryParseIniValue("off\t; on", value) && !value);
+        CHECK(BZROpenShim::BoolToken::TryParseIniValue("0", value) && !value);
+        // Left to the caller's integer reading.
+        CHECK(!BZROpenShim::BoolToken::TryParseIniValue("2", value));
+        CHECK(!BZROpenShim::BoolToken::TryParseIniValue("", value));
+        CHECK(!BZROpenShim::BoolToken::TryParseIniValue("; on", value));
+        CHECK(!BZROpenShim::BoolToken::TryParseIniValue(nullptr, value));
+    }
+
     void TestTruthyTreatsBlankAsOff()
     {
         CHECK(!IsTruthy(static_cast<const char*>(nullptr)));
@@ -109,6 +123,7 @@ int main()
     TestTruthyFollowsTheWords();
     TestTruthyTreatsOtherTextAsOn();
     TestTruthyTreatsBlankAsOff();
+    TestIniValueReadsTheFirstWord();
     TestEveryWord();
     TestCaseAndSurroundingWhitespaceAreIgnored();
     TestOtherTextIsUnrecognized();

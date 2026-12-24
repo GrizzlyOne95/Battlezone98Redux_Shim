@@ -253,6 +253,21 @@ namespace BZROpenShim
             if (!device || !context)
                 return Status::Failed;
 
+            if (state.backup)
+            {
+                // After a device loss the new texture can sit at the old
+                // address, so compare devices too: a snapshot from the old
+                // device cannot be copied into this one.
+                ComPtr<ID3D11Device> backupDevice;
+                state.backup->GetDevice(backupDevice.GetAddressOf());
+                if (backupDevice.Get() != device.Get())
+                {
+                    state.backup.Reset();
+                    if (!haveFile)
+                        return Status::Neutral;
+                }
+            }
+
             if (!haveFile)
             {
                 context->CopyResource(dst, state.backup.Get());
