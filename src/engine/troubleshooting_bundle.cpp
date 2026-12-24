@@ -892,6 +892,22 @@ namespace BZROpenShim
             }
             return out;
         }
+
+        // The path and key=value passes stop at a space, so a name with one must
+        // go whole before they run or its second word stays in the log. Plain
+        // names wait for the last pass, where they cannot eat a key name.
+        std::string ReplaceSpacedNames(const std::string& input, const SanitizeContext& context)
+        {
+            const auto replace = [](const std::string& text, const std::string& name, const char* mark)
+            {
+                return name.find(' ') == std::string::npos ? text : ReplaceWordNoCase(text, name, mark);
+            };
+            std::string s = replace(input, context.username, "[REDACTED_USER]");
+            s = replace(s, context.computerName, "[REDACTED_HOST]");
+            for (const std::string& extra : context.extraNames)
+                s = replace(s, extra, "[REDACTED_NAME]");
+            return s;
+        }
     }
 
     SanitizeContext BuildDefaultSanitizeContext(const std::wstring& gameRoot)
@@ -927,7 +943,7 @@ namespace BZROpenShim
 
     std::string SanitizeLogText(const std::string& text, const SanitizeContext& context, bool redactIniIdentityKeys)
     {
-        std::string s = SanitizeUserPaths(text);
+        std::string s = SanitizeUserPaths(ReplaceSpacedNames(text, context));
         s = SanitizeKeyValuesAndAuth(s, redactIniIdentityKeys);
         s = SanitizeEmailsAndIds(s);
         s = SanitizeNetworkAddresses(s);
@@ -938,8 +954,9 @@ namespace BZROpenShim
         return s;
     }
 
-    std::string SanitizeCommandLine(const std::string& commandLine, const SanitizeContext& context)
+    std::string SanitizeCommandLine(const std::string& rawCommandLine, const SanitizeContext& context)
     {
+        const std::string commandLine = ReplaceSpacedNames(rawCommandLine, context);
         static constexpr const char* kSensitiveFlags[] = {
             "connect", "ip", "server", "host", "password", "pass", "pwd",
             "token", "auth", "key", "secret", "name", "player", "nickname",

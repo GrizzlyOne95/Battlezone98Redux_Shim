@@ -219,6 +219,28 @@ namespace
         CHECK(out.find("-windowed") != std::string::npos);
     }
 
+    // A Windows account or player name with a space: neither word may stay.
+    void TestSanitizeNamesWithSpaces()
+    {
+        SanitizeContext ctx;
+        ctx.username = "John Smith";
+        ctx.extraNames = { "Red Baron" };
+        const std::string text =
+            "path=C:\\Users\\John Smith\\Games\\BZR json=\"C:\\\\Users\\\\john smith\\\\x\" "
+            "nickname=Red Baron, player: Red Baron joined; user=John Smith end";
+        for (const bool ini : { false, true })
+        {
+            const std::string out = SanitizeLogText(text, ctx, ini);
+            CHECK(out.find("John") == std::string::npos && out.find("john") == std::string::npos);
+            CHECK(out.find("Smith") == std::string::npos && out.find("smith") == std::string::npos);
+            CHECK(out.find("Red") == std::string::npos && out.find("Baron") == std::string::npos);
+            CHECK(out.find("\\Games\\BZR") != std::string::npos);
+        }
+        const std::string cmd = SanitizeCommandLine("game.exe -name Red Baron -windowed", ctx);
+        CHECK(cmd.find("Baron") == std::string::npos);
+        CHECK(cmd.find("-windowed") != std::string::npos);
+    }
+
     void TestAddSanitizedFileWritesValidZip()
     {
         const std::wstring source = TempPath(L"openshim_bundle_sanitize_src.log");
@@ -266,6 +288,7 @@ int main()
     TestSanitizeIpv6Boundaries();
     TestSanitizeTokensPathsIdsAndNames();
     TestSanitizeCommandLine();
+    TestSanitizeNamesWithSpaces();
     TestAddSanitizedFileWritesValidZip();
     if (OpenShimTest::FailureCount() == 0)
         std::printf("troubleshooting_bundle_tests: all passed\n");
