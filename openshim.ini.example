@@ -654,6 +654,25 @@ HowitzerUndeployedRetaliation = 1
 ; Exposed on the OpenShim Settings page (Fixes) as "Pod Wait Fix".
 PodWaitFix = 0
 
+; AI map spots. The AI team planner checks five spots in each 80 m map cell,
+; but stock then sends squads, patrols and turrets to other places: a point near
+; one corner of the cell, or another of the five spots. It also fails to mark
+; blocked spots, so cliffs and water keep being picked. With this on, units go
+; to the spots that were checked. AI bases and patrols can stand differently
+; from stock; mission balance was not tested.
+; Accepted: boolean. Default: OFF. Single player; on a co-op map the host's
+; choice applies to everyone; other network games stay stock.
+; Exposed on the OpenShim Settings page (Fixes) as "AI Map Spots Fix".
+AiMapCellSpots = 0
+
+; AI build plan. One unit the AI team can no longer make (for example after its
+; Recycler died) stops its factory from building anything further down the plan.
+; With this on, such units are skipped. AI teams can last longer than in stock.
+; Accepted: boolean. Default: OFF. Single player; on a co-op map the host's
+; choice applies to everyone; other network games stay stock.
+; Exposed on the OpenShim Settings page (Fixes) as "AI Build Plan Fix".
+AiSkipUnbuildableItems = 0
+
 ; Let a disguised unit pick its own targets as in 1.5. Redux added a check to
 ; its target scans: a unit whose perceived team differs from its real team
 ; skips every target that would not already treat that perceived team as an
@@ -992,6 +1011,14 @@ ArmoryPowerupTargeting = 1
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_OBJECTIVE_CAP_GUARD
 ObjectiveCapGuard = 1
+
+; Read a map's [NormalView] Time (.trn) as a decimal number when it starts with
+; a zero. Stock reads it as octal: 0900 became 0 and the units on a morning map
+; were lit as if it were night. This relights such maps, and some authors kept
+; the darker look they saw, so it is off unless you want it.
+; Accepted: boolean. Default: OFF.
+; Env alias to force it on: OPENSHIM_MAP_TIME_DECIMAL
+MapTimeDecimal = 0
 
 ; Keep AnchorRocket drag finite and bounded. Each frame the anchor scales its
 ; target's velocity and spin by 1 - drag / speed. With a custom ODF's negative

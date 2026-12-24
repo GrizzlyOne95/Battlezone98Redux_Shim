@@ -51,6 +51,7 @@ static const char* const kShimCategoryVideo[] = {
     kShimRowEffects, kShimRowScreenFx, kShimRowLighting, kShimRowTerrain, kShimRowDisplay, kShimRowPerformance };
 static const char* const kShimCategoryAudio[] = {
     "Master Volume", "Mono Audio", "Background Music", "Unit Voices", "Attack Alert", "Hop-Out Alert Fix", "Sound Channels",
+    "Music Track Start", "Music Refill",
     "Menu Narration", "Subtitles", "Subtitle Size", "Subtitle Background" };
 static const char* const kShimCategoryHud[] = {
     "Radar Size", "Target Popup", "Kill Ticker", "Legacy 1.5 HUD", "Scrap Color", "Pilot Color", "Offline Messages",
@@ -154,9 +155,9 @@ static const char* const kShimCategoryLobby[] = {
 // openshim.ini, with Next Page in the last slot when they do not all fit.
 static const char* const kShimCategoryChanged[] = { kShimRowNextPage };
 static const char* const kShimCategoryFixes[] = {
-    "Pod Wait Fix", "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
+    "Pod Wait Fix", "AI Map Spots Fix", "AI Build Plan Fix", "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
-    "Precise Timestep", "Music Track Start", "Music Refill", "Map List Fixes" };
+    "Precise Timestep", "Map List Fixes" };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "Run in Background", "Vehicle Geometry", "DX11 Flip Model", "Terrain Tessellation" };
 static const char* const kShimCategorySupport[] = {

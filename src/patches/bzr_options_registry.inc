@@ -1476,6 +1476,18 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "A unit waiting for an Armory repair or ammo pod no longer spins in place: it is free while "
       "the pod flies and drives onto it when it lands. Single player; co-op follows the host." },
+    // [Fixes] AiMapCellSpots and AiSkipUnbuildableItems: ship OFF; live
+    // toggles. gated_stock_fixes.cpp.
+    { "AI Map Spots Fix", "Fixes", "AiMapCellSpots", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "AI squads, patrols and turrets go to the spots the AI checked instead of one corner of each "
+      "map cell, and blocked cells are left out. Single player; co-op follows the host." },
+    { "AI Build Plan Fix", "Fixes", "AiSkipUnbuildableItems", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "An AI factory keeps building when its plan asks for a unit the team can no longer make, "
+      "for example after its Recycler died. Single player; co-op follows the host." },
     { "Howitzer Fix", "Fixes", "HowitzerUndeployedRetaliation", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1880,7 +1892,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SkinnedGibs", "0" }, { "SkinnedGibsGore", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "GpuInstancing", "0" }, { "PlayerReticleConvergence", "0" },
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
-    { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "LegacyCliffAvoidance", "0" }, { "PodWaitFix", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
+    { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "LegacyCliffAvoidance", "0" }, { "PodWaitFix", "0" }, { "AiMapCellSpots", "0" }, { "AiSkipUnbuildableItems", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
     { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "PilotRegen", "0" }, { "ScrapRegen", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAutoResupply", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "VolumetricFog", "0" }, { "HdrAutoExposure", "0" }, { "ScreenSpaceReflections", "0" }, { "HdrSun", "0" }, { "HdrLightShafts", "0" }, { "HdrHeatHaze", "0" }, { "TerrainCullFade", "0" }, { "SkyHorizonHaze", "0" }, { "SoftParticles", "0" }, { "SunFlareSoftOcclusion", "0" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },

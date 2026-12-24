@@ -479,6 +479,28 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::REL32, {}, "Lobby Drop Keeps Match Remote", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Lobby Drop Keeps Match Ping", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Ally Lock Survives UI Rebuild", false, {} },
+            // Stock defects found by reading the game code (#1821-#1840):
+            // stock_bug_fixes.cpp, save_side_data.cpp.
+            { 0, HookEngine::PatchType::REL32, {}, "Inst4X Mission Defaults Default Build", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Inst4X Mission Defaults Named Build", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x89, 0x45, 0x98, 0x85, 0xC0, 0x74, 0x07, 0x83, 0xA0, 0xEC, 0x00, 0x00, 0x00, 0x00, 0x90, 0x90 }, "Black Dog 8 Missing APC Guard", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x89, 0x45, 0xF0, 0x85, 0xC0, 0x74, 0x3F, 0x8D, 0x48, 0x18, 0x8B, 0x11, 0xFF, 0x52, 0x0C, 0x90, 0x90, 0x90, 0x90, 0x90 }, "Turret Tank Attack Missing Target Guard", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x89, 0x45, 0xAC, 0x85, 0xC0, 0x74, 0x1E, 0x8D, 0x48, 0x18, 0x8B, 0x11, 0xFF, 0x52, 0x1C, 0x90, 0x90, 0x90, 0x90, 0x90 }, "Queued Hull Voice Player Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Music Stream Reuse", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x8B, 0x45, 0xE0, 0xC7, 0x00, 0x01, 0x00, 0x00, 0x00, 0xC6, 0x40, 0x13, 0x00, 0x6A, 0x0F, 0xFF, 0x75, 0x08, 0x83, 0xC0, 0x04, 0x50 }, "ODF Cache Name Length", false, {} },
+            { 0, HookEngine::PatchType::DWORD, {}, "Sprite Table Name Width Full", false, {} },
+            { 0, HookEngine::PatchType::DWORD, {}, "Sprite Table Name Width Short", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x24 }, "Sprite Table Long Line", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x8B, 0x85, 0x74, 0xFF, 0xFF, 0xFF, 0x33, 0xC9, 0x8A, 0x14, 0x08, 0x88, 0x54, 0x0D, 0xD4, 0x84, 0xD2, 0x74, 0x06, 0x41, 0x83, 0xF9, 0x27, 0x72, 0xEF, 0xEB, 0x40 }, "Object Label Save Length", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Missing Debriefing Text", false, {} },
+            { 0, HookEngine::PatchType::BYTES, { 0x75, 0x14 }, "ODF Block Comment End", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Map Time Decimal", false, {} },
+            { 0, HookEngine::PatchType::JMP5, {}, "AIP Comment At End Of File", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Save Side Data Mission Save", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Save Side Data Normal Save", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Save Side Data Load", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Objective Text Panel Load", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Objective Text Script Add", false, {} },
         };
 
         // Future: could also load this list from JSON

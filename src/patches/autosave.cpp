@@ -23,6 +23,7 @@
 #include "openshim_assets.h"
 #include "quicksave.h"
 #include "save_label_policy.h"
+#include "save_side_data.h"
 #include "scene_mutation_drain.h"
 #include "shim_log.h"
 
@@ -788,6 +789,7 @@ namespace BZROpenShim
                     const SaveSetAside::SetAside setAside = SaveSetAside::BeforeSave(savePath);
 
                     Hooks::TakeQuietedLuaSaveLogLines();
+                    Hooks::BeforeNativeSave();
                     DWORD exceptionCode = 0;
                     const bool saved = InvokeNativeNormalSaveGame(
                         g_nativeSaveGame,
@@ -795,6 +797,7 @@ namespace BZROpenShim
                         filename.data(),
                         0,
                         exceptionCode);
+                    Hooks::AfterNativeSave(filename.c_str(), exceptionCode == 0 && saved);
 
                     std::error_code restoreError;
                     const SaveSetAside::Outcome setAsideOutcome = SaveSetAside::AfterSave(

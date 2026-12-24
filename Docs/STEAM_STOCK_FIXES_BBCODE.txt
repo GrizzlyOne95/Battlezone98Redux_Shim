@@ -137,6 +137,20 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed loading screens cycling through random textures when a mission's custom loading picture can't be found. Stock draws whatever texture is bound when the [code]loadingBG[/code] image is missing; the stock loading picture is now shown instead.
 [*] Fixed the mouse wheel doing nothing in the Instant Action, custom campaign and other mission lists. Stock only wires the wheel to the multiplayer map list; every other list ignores it. You can now use the scroll wheel in Instant Action and Custom Campaign menus!
 [*] Fixed sound names longer than 15 characters (e.g. from a mission script's StartSound) overrunning their 16-byte field. Stock copies the name without a limit, which can overwrite the sound's callbacks (a crash if the file loads) and, past about 130 characters, memory beyond the sound. Names are now cut to 15 characters; longer names never loaded reliably anyway.
+[*] Fixed Instant Action maps that use the four-expansion mission type losing their win and lose rules after loading a save. Stock left them as leftover memory, so destroying the enemy Recycler might not win, or the game could crash.
+[*] Fixed units staying on the wrong team for good when the game was saved during a MAS Grenade's 10-second team switch.
+[*] Fixed objectives whose text comes from a mission script disappearing after loading a save. The text is kept in a small file next to the save.
+[*] Fixed a crash in Black Dog mission 8 when the APC was destroyed 10 to 20 seconds after leaving the portal.
+[*] Fixed a rare crash when a turret tank's target was removed just as it started its attack.
+[*] Fixed a rare crash when a hull warning was still queued while the player was dead.
+[*] Fixed music stopping until the game was restarted after playing with the music volume at 0.
+[*] Fixed dropped pods, WASPs and Comets appearing off to one side of the launcher. Stock added the forward direction's X part to all three axes.
+[*] Fixed a generic debriefing text after five mission failures whose own text was never shipped. The matching text of a similar failure is shown.
+[*] Fixed a crash when saving with an object label of 40 or more characters, set by a mission script. 39 characters are saved.
+[*] Fixed a crash and an endless loading screen from a mod's sprite table with a 16-character material name or a very long line.
+[*] Fixed the game freezing on load when an .aip file ends inside a comment.
+[*] Fixed mod effect ODFs with file names of 14 or 15 characters loading as empty.
+[*] Fixed /* */ comments in ODF files ending at the first * or / inside them.
 [/list]
 
 [h2] Other/Misc [/h2]

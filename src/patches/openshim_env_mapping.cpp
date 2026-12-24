@@ -446,6 +446,10 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "ObjectiveCapGuard", true, out);
         }
+        if (Equals(name, "OPENSHIM_MAP_TIME_DECIMAL"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "MapTimeDecimal", false, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_HANDLE_SEQUENCE_CHECK") ||
             Equals(name, "BZR_DISABLE_HANDLE_SEQUENCE_CHECK"))
         {

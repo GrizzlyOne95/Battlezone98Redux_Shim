@@ -17,6 +17,9 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| Small stock fixes | none:each needs a map, save or data file that breaks stock; test_missions/lcbench_stockbugs covers the reachable ones, the patch rows are asserted below |
+| Save side data | none:needs a unit under a MAS Grenade or script objective text; test_missions/lcbench_stockbugs covers it |
+| Simulation fixes held by the session gate | none:the two options are off in the stress config; lcbench_stockbugs/aiplan.lua covers #1839 |
 | Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
@@ -183,6 +186,26 @@ Key = first cell of the row up to its first ` (`.
 | AI Control Toggle Tick | assert:patch-status |
 | AI Control Toggle Query Lua | assert:patch-status |
 | AI Control Toggle Query Removal | assert:patch-status |
+| Inst4X Mission Defaults Default Build | assert:patch-status |
+| Inst4X Mission Defaults Named Build | assert:patch-status |
+| Black Dog 8 Missing APC Guard | assert:patch-status |
+| Turret Tank Attack Missing Target Guard | assert:patch-status |
+| Queued Hull Voice Player Guard | assert:patch-status |
+| Music Stream Reuse | assert:patch-status |
+| ODF Cache Name Length | assert:patch-status |
+| Sprite Table Name Width Full | assert:patch-status |
+| Sprite Table Name Width Short | assert:patch-status |
+| Sprite Table Long Line | assert:patch-status |
+| Object Label Save Length | assert:patch-status |
+| Missing Debriefing Text | assert:patch-status |
+| ODF Block Comment End | assert:patch-status |
+| Map Time Decimal | assert:patch-status |
+| AIP Comment At End Of File | assert:patch-status |
+| Save Side Data Mission Save | assert:patch-status |
+| Save Side Data Normal Save | assert:patch-status |
+| Save Side Data Load | assert:patch-status |
+| Objective Text Panel Load | assert:patch-status |
+| Objective Text Script Add | assert:patch-status |
 | AI Control Toggle Mission Reset | assert:patch-status |
 | Scavenger Process Scrap Position Guard | assert:patch-status |
 | Shell Casings Cannon Shot Call | assert:patch-status |

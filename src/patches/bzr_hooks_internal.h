@@ -1599,6 +1599,11 @@ namespace BZROpenShim
         // removes the SitSpinTask slot (co-op gate); Reset re-reads the key.
         void RefreshServicePodWaitState();
         void ResetServicePodWait();
+        // gated_stock_fixes.cpp: launch spread, [Fixes] AiMapCellSpots and
+        // AiSkipUnbuildableItems. Reset re-reads the keys; Refresh writes or
+        // removes the edits (session gate).
+        void ResetGatedStockFixes();
+        void RefreshGatedStockFixes();
         // RtsAutoResupply's direct armory pod: drive the unit onto the pod
         // when it lands, then give back a kept Follow/Defend order.
         void NoteArmoryPodRequested(void* unit, bool repair, int keptWhat, uint32_t keptWho);

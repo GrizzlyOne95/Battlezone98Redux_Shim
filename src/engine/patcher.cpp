@@ -32,6 +32,9 @@
 #include "lobby_drop_keeps_match.h"
 #include "ally_lock_keep.h"
 #include "object_crash_guards.h"
+#include "save_side_data.h"
+#include "stock_bug_fix_policy.h"
+#include "stock_bug_fixes.h"
 #include "script_crash_guards.h"
 #include "shell_casing_config.h"
 #include "weapon_presentation_call_bridges.h"
@@ -1169,6 +1172,11 @@ namespace BZROpenShim
                     continue;
                 }
             }
+            if (p.name == Hooks::kAipCommentPatchName) {
+                p.payload = HookEngine::MakeJmp5Payload(p.address, Hooks::PrepareAipCommentEndHook(p.address),
+                                                        p.expected_original.size());
+                continue;
+            }
             // PathBlockFaces relocates BlockCells' 6-byte prologue into its
             // own trampoline and resolves the grid globals it needs; any miss
             // stands the hook down before the detour is written.
@@ -1282,6 +1290,15 @@ namespace BZROpenShim
                     ? HookEngine::ResolveRelCallTargetWithRetry(p.address - 1, 300, 10)
                     : HookEngine::ResolveRelCallTarget(p.address - 1);
                 target = Hooks::PrepareScriptCrashGuard(p.name.c_str(), p.address - 1, original);
+            }
+            else if (Hooks::IsStockBugFixPatchName(p.name.c_str()) ||
+                     Hooks::IsSaveSideDataPatchName(p.name.c_str())) {
+                void* original = isSteam
+                    ? HookEngine::ResolveRelCallTargetWithRetry(p.address - 1, 300, 10)
+                    : HookEngine::ResolveRelCallTarget(p.address - 1);
+                target = Hooks::IsStockBugFixPatchName(p.name.c_str())
+                    ? Hooks::PrepareStockBugFix(p.name.c_str(), p.address - 1, original)
+                    : Hooks::PrepareSaveSideData(p.name.c_str(), p.address - 1, original);
             }
             else if (Hooks::IsObjectCrashGuardPatchName(p.name.c_str())) {
                 void* original = isSteam
@@ -1652,6 +1669,8 @@ namespace BZROpenShim
             else if (p.name == "ASCII Save Float Precision") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(AsciiSavePrecision::kFloatFormat));
             else if (p.name == "ASCII Save Double Precision") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(AsciiSavePrecision::kDoubleFormat));
             else if (p.name == "TRO Banner Movie Name") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GetTroBannerMovieName()));
+            else if (p.name == "Sprite Table Name Width Full") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(StockBugFix::kSpriteLineFull));
+            else if (p.name == "Sprite Table Name Width Short") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(StockBugFix::kSpriteLineShort));
             else if (IsProducerBuildMenuPatchName(p.name.c_str())) val = ProducerBuildMenuPatchTarget(p.name.c_str());
             if (val) { p.payload.resize(4); memcpy(p.payload.data(), &val, 4); }
         }
