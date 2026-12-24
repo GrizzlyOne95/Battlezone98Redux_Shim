@@ -60,6 +60,7 @@ NON_ADDRESS_VALUES = {
     0x00A65000: "OgreMain.dll SizeOfImage (module identity, not an exe address)",
     0x01000200: "building destroyed/remove flag mask",
     0x02168F61: "ODF key hash",
+    0x0160BF80: "OgreMain instruction bytes: cmp byte ptr [edi+160h] (mesh_bone_assignments.cpp)",
     0x007F0001: "127.0.1.x network prefix",
     0x00565057: "colour-space diagnostic map key",
     0x0066E67A: "map filter colour (RGB)",

@@ -86,6 +86,10 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed a crash when a MAG cannon (ChargeGun) ODF gives a charge stage a salvo but no ordnance (salvoCountN of 1 or more with ordNameN missing or NULL). That stage now fires nothing.
 [*] Fixed a crash in the multG capture-the-flag mode when a map has no [code]teamNa[/code] spawn path for a team. Stock reads the missing path without checking it; the team now spawns at another team's spawn path, or the map origin if there is none.
 [*] Fixed a crash from a ChargeGun with a negative ordnanceCount or a Launcher with a negative targetCount in its ODF. Stock does not range-check these counts, and a negative value crashes the game.
+[*] Fixed a crash when a dispenser weapon drops an object whose ODF is missing, and when a weapon mine names a weapon whose ODF is missing. The dispenser now does not fire, and the mine works without a weapon.
+[*] Fixed a crash when a model has a skeleton but one of its parts is not attached to any bone. That part now moves with the whole unit.
+[*] Fixed a crash when a mission script calls Pickup on a scavenger. Stock reads the end of a path the scavenger does not have; it now goes to the scrap.
+[*] Fixed the game closing without a message when a mission script error is 1023 characters or longer, for example when a required Lua file is missing. The error box now opens with the text cut to fit, and openshim.log keeps more of it.
 [*] Fixed a crash when a UI widget is rebuilt while Ogre still holds an old "Top Screen" object. Stock then creates a second object with the same name, and the uncaught error closes the game.
 [*] Fixed the game terminating when a map with a description of 2,400 bytes or more is selected. Stock's description loader copies up to 2,400 bytes into a 2,400-byte array, then rejects that length as an invalid index for the terminating zero.
 [*] Fixed a crash when a mission script error box opens while a unit is being removed. Stock's error box keeps the game running from inside the script callback, so a half-removed unit gets drawn and updated.

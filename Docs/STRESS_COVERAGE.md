@@ -167,6 +167,12 @@ Key = first cell of the row up to its first ` (`.
 | Patrol Missing AI Guard | assert:patch-status |
 | Unknown Weapon Powerup Name Guard | assert:patch-status |
 | Unknown Weapon Armory Guard | assert:patch-status |
+| Pickup Missing Path Guard | assert:patch-status |
+| Dispenser Missing Payload Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Build Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Arm Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Simulate Guard | assert:patch-status |
+| Weapon Mine Missing Weapon Remove Guard | assert:patch-status |
 | Late SetAIControl Guard | assert:patch-status |
 | AI Control Toggle Tick | assert:patch-status |
 | AI Control Toggle Query Lua | assert:patch-status |

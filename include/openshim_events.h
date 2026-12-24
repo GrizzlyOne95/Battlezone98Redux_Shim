@@ -101,5 +101,9 @@ namespace BZROpenShim
     void ResetInProcessEventQueue() noexcept;
 
     // Capacity is fixed at compile time so the dispatch ring never allocates.
-    inline constexpr size_t kInProcessEventQueueCapacity = 256;
+    // A multiplayer map load queues about 440 events before the first drain.
+    inline constexpr size_t kInProcessEventQueueCapacity = 1024;
+    // SimDamage and SimDamageApplied stop here; the rest is kept for session,
+    // kill and lifecycle events.
+    inline constexpr size_t kInProcessDamageEventLimit = 768;
 }

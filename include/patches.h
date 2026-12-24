@@ -246,6 +246,14 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::BYTES, { 0x85, 0xC0, 0x74, 0x2C, 0x0F, 0xBE, 0x40, 0x38, 0x90, 0x90, 0x90, 0x90, 0x90 }, "Unknown Weapon Powerup Name Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Unknown Weapon Armory Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Late SetAIControl Guard", false, {} },
+            // The same kind of null read in unit and weapon code (#1762,
+            // #1779; object_crash_guards.cpp).
+            { 0, HookEngine::PatchType::REL32, {}, "Pickup Missing Path Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Dispenser Missing Payload Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Build Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Arm Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Simulate Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Remove Guard", false, {} },
             // SetAIControl after the mission has started (#1591).
             { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Tick", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Lua", false, {} },

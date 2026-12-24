@@ -1096,6 +1096,10 @@ openshim_add_test(script_crash_guard_policy_tests STD 14 SOURCES
     script_crash_guard_policy_tests.cpp
 )
 
+openshim_add_test(openshim_event_ring_tests STD 17 SOURCES
+    openshim_event_ring_tests.cpp
+)
+
 openshim_add_test(path_spawn_load_init_tests STD 14 SOURCES
     path_spawn_load_init_tests.cpp
 )

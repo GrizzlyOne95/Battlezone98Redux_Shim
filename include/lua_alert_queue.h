@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,6 +17,25 @@ namespace BZROpenShim
 {
     namespace LuaAlertQueue
     {
+        // The engine's alert (0x007D6830) formats into 1024 bytes, then writes a
+        // newline at the length it got and a terminator after that behind a
+        // range check. Text of 1023 characters or more fails the check and ends
+        // the process (c0000409), so 1022 is the most it can take (#1775).
+        constexpr size_t kMaxEngineAlertChars = 1022;
+
+        // Makes `text` fit the engine, in place: unchanged when it fits, else
+        // cut at a whole UTF-8 character with a note that openshim.log has more.
+        inline void FitEngineAlert(char* text)
+        {
+            if (std::strlen(text) <= kMaxEngineAlertChars)
+                return;
+            static constexpr char kNote[] = "\n... (more in openshim.log)";
+            size_t cut = kMaxEngineAlertChars - (sizeof(kNote) - 1);
+            while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+                --cut;
+            std::memcpy(text + cut, kNote, sizeof(kNote));
+        }
+
         // `format` is the engine's own constant ("Lua script DeleteObject error:\n%s"),
         // compared by pointer: every dispatch passes its own string literal.
         struct Entry

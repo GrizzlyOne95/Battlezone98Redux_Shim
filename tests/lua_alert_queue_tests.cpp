@@ -88,6 +88,31 @@ int main()
     auto uEntries = u.Drain();
     Check(uEntries[0].message == std::string(Queue::kMaxMessageChars - 1, 'a'), "utf-8 safe cut");
 
+    // The engine dies on 1023 characters or more.
+    const auto fit = [](std::string text) {
+        text.push_back('\0');
+        FitEngineAlert(&text[0]);
+        return std::string(text.c_str());
+    };
+    Check(fit("") == "", "empty alert");
+    Check(fit(std::string(1022, 'x')) == std::string(1022, 'x'), "1022 fits unchanged");
+    for (size_t length : { size_t(1023), size_t(1024), size_t(4095) })
+    {
+        const std::string fitted = fit(std::string(length, 'x'));
+        Check(fitted.size() == kMaxEngineAlertChars, "long alert cut to the limit");
+        Check(fitted.find("more in openshim.log") != std::string::npos, "cut alert says so");
+    }
+    std::string accents;
+    for (int i = 0; i < 1000; ++i)
+        accents += "\xC3\xA9";
+    for (const std::string& text : { accents, "x" + accents })
+    {
+        const std::string fitted = fit(text);
+        const size_t note = fitted.find("\n...");
+        Check(fitted.size() <= kMaxEngineAlertChars && note != std::string::npos, "accented alert cut");
+        Check(static_cast<unsigned char>(fitted[note - 1]) == 0xA9, "cut keeps whole characters");
+    }
+
     std::cout << "lua_alert_queue_tests passed\n";
     return 0;
 }

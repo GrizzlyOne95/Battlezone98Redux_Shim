@@ -276,8 +276,10 @@ as already empty — that is what a previous reset leaves behind.
    two seconds of the player last damaging it.
 5. Play a network match. Expect `mpKills`/`mpDeaths` to move via `SimTeamDeath`
    and `spKills`/`spDeaths` not to move at all.
-6. Watch for `[EVENTS] Dispatch ring full` during a large battle. If it appears,
-   the 256-entry ring or the per-damage publish rate needs revisiting.
+6. Watch for `[EVENTS] Dispatch ring full` during a large battle or a map load.
+   The line counts the drops by type. Damage events may fill 768 of the 1024
+   entries and the rest is kept for lifecycle events, so `other` above 0 means
+   the sizes need revisiting (#1778).
 7. Set `[Career] StatsTracking = 0`, restart, confirm `[EVENTS] Unsubscribed` /
    no `[CAREER]` writes, and that `career_stats.cfg` stops changing.
 8. Confirm a companion DLL polling the v2 queue still receives the lifecycle
