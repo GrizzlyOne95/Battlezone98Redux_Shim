@@ -30,13 +30,17 @@ function Get-ReceivedLines {
     $text = (Read-CRFlowShared $gameLog $gameMark).Text
     @([regex]::Matches($text, '(?m)Chat Message: (<From: [^\r\n]*)') | ForEach-Object { $_.Groups[1].Value })
 }
-function Send-PrivateChat([string]$Text) {
+# The game remembers the recipient, and each Down moves one step further round
+# the list (allies, the player, all), so a third Down would go back to "all".
+function Send-PrivateChat([string]$Text, [switch]$SameRecipient) {
     Send-CRFlowKey $Sender $VK.Enter
     Start-Sleep -Milliseconds 700
     $s = Entry
     if (-not $s.chatOpen) { throw "chat line did not open: $($s | ConvertTo-Json -Compress)" }
-    Send-CRFlowKey $Sender $VK.Down   # all -> next recipient
-    Start-Sleep -Milliseconds 300
+    if (-not $SameRecipient) {
+        Send-CRFlowKey $Sender $VK.Down   # next recipient
+        Start-Sleep -Milliseconds 300
+    }
     Send-BZRClientText $senderPid $Text
     Start-Sleep -Milliseconds 700
     Send-CRFlowKey $Sender $VK.Enter
@@ -81,7 +85,7 @@ if ($Expect -eq 'Stock') {
     Add-CRFlowCheck 'fixed: the receiving game keeps running' ([bool]$long.alive) $long
     Add-CRFlowCheck 'fixed: the line is cut to 99 characters' ($long.length -eq 99) $long
     $after = Invoke-CRFlowStep 'a short private line still arrives afterwards' {
-        Send-PrivateChat 'after it'
+        Send-PrivateChat 'after it' -SameRecipient
         @{ line = (Wait-Received 'after it') }
     }
     Add-CRFlowCheck 'fixed: later private lines arrive whole' ("$($after.line)".EndsWith('> after it')) $after
