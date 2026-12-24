@@ -503,6 +503,33 @@
       "identity": "WeaponMine removal 0x00612E80, call that destroys the weapon 0x00611590 (thiscall on the weapon, nothing returned) at 0x00612EB2 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1762."
     },
     {
+      "name": "Weapon Missing Ordnance Simulate Guard",
+      "pattern": "8D 4D FC E8 ?? ?? ?? ?? 8B 10 89 55 F8 8B 45 F8 8B 48 10 0F B7 51 10 85 D2 75 18 51 F3 0F 10 45 08 F3 0F 11 04 24 8B 45 F8 8B 10 8B 4D F8 8B 42 18 FF D0",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x006112C6",
+      "require_unique": true,
+      "identity": "Weapon loop SimulateAll 0x00611270, call that reads the iterator 0x0042DE50 (thiscall, returns Weapon** in eax) at 0x006112C5 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1812."
+    },
+    {
+      "name": "AI Fire Control Missing Ordnance Guard",
+      "pattern": "8B 85 F4 FE FF FF 8B 48 10 E8 ?? ?? ?? ?? 89 85 E0 FE FF FF 83 BD E0 FE FF FF 00 75 12 68 80 9D 88 00",
+      "offset": 10,
+      "expected_size": 4,
+      "fallback": "0x00604155",
+      "require_unique": true,
+      "identity": "AI fire control 0x00604130, its first call 0x00417CA0 (thiscall on the owner, no arguments, result in eax) at 0x00604154 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1812."
+    },
+    {
+      "name": "Ballistic Aim Missing Ordnance Guard",
+      "pattern": "0F B6 45 14 50 8B 4D 10 51 8B 55 0C 52 8B 4D F8 E8 ?? ?? ?? ?? 88 45 FF",
+      "offset": 17,
+      "expected_size": 4,
+      "fallback": "0x0056B17A",
+      "require_unique": true,
+      "identity": "Ballistic aim point 0x0056B160, call of the trajectory solver 0x0056AF20 (thiscall on the weapon, three arguments, callee cleans 0xC, bool in al) at 0x0056B179 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1812."
+    },
+    {
       "name": "AI Control Toggle Tick",
       "pattern": "E8 ?? ?? ?? ?? A1 14 10 93 00 83 C0 01 A3 14 10 93 00 8B 4D FC 33",
       "offset": 1,
@@ -7774,6 +7801,18 @@
       "address": "0x007D6830",
       "expected": "55 8B EC 81 EC 14 04 00 00 A1 00 70 8E 00 33 C5 89 45 FC 8D 45 0C 89 85",
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) engine error alert, void __cdecl(const char* fmt, ...): _vsnprintf into a 1024-byte buffer, logs it with 0x007D6A70, prints it to the console in colour 0xC, then calls the modal alert 0x005D4A60(text, 1); a 0 return is exit(0x71). The second call in the Lua status check 0x004FF600. Called by [Fixes] DeferLuaCallbackAlert to show a deferred alert; detoured at entry (stolen 9 bytes `push ebp; mov ebp,esp; sub esp,0x414`) by the always-on engine alert log, which writes the text to openshim.log as [ALERT] and calls the stock body with (\"%s\", text)."
+    },
+    {
+      "name": "EngineErrorAlert::LogCall",
+      "address": "0x007D68CD",
+      "expected": "E8 9E 01 00 00 83 C4 04",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) the E8 call to the logger 0x007D6A70 inside the engine error alert 0x007D6830 (`lea edx,[text]; push edx; call; add esp,4`): the finished text is passed as the format, with no arguments. Redirected so a '%' in the text is literal, #1810; see src/patches/lua_callback_alert_defer.cpp."
+    },
+    {
+      "name": "EngineNoticeAlert::LogCall",
+      "address": "0x007D69ED",
+      "expected": "E8 7E 00 00 00 83 C4 04",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) the same call in the sibling alert 0x007D6950 (4 callers), which returns the player's answer instead of exiting. Redirected with EngineErrorAlert::LogCall, #1810."
     },
     {
       "name": "GameLoop::Frame",

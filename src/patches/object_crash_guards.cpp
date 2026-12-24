@@ -9,12 +9,17 @@
 //   3. A weaponmine whose weapon class is unknown (#1762), same cause. It works
 //      as a mine that has no weapon. Four sites use the weapon: Init builds it
 //      and switches it on, Simulate fires it, removal destroys it.
+//   4. A weapon whose ordnance class is missing (#1812), same cause. It never
+//      fires. Eight weapon classes, the AI fire control, and the ballistic aim
+//      that is asked for without firing. The charge gun has its own guard
+//      (chargegun_salvo_guard.cpp).
 //
 // Offsets and entry contracts were read on exact GOG Redux 2.2.301.
 #include "object_crash_guards.h"
 #include "hook_engine.h"
 #include "patcher.h"
 #include <Windows.h>
+#include <cstddef>
 #include <cstring>
 
 namespace BZROpenShim
@@ -29,6 +34,9 @@ namespace BZROpenShim
             constexpr char kMineArmName[] = "Weapon Mine Missing Weapon Arm Guard";
             constexpr char kMineSimulateName[] = "Weapon Mine Missing Weapon Simulate Guard";
             constexpr char kMineRemoveName[] = "Weapon Mine Missing Weapon Remove Guard";
+            constexpr char kWeaponSimulateName[] = "Weapon Missing Ordnance Simulate Guard";
+            constexpr char kFireControlName[] = "AI Fire Control Missing Ordnance Guard";
+            constexpr char kBallisticAimName[] = "Ballistic Aim Missing Ordnance Guard";
             constexpr long kMaxLogs = 8;
 
             using FnTaskCall = void(__thiscall*)(void* task);
@@ -38,6 +46,9 @@ namespace BZROpenShim
             using FnBuildWeapon = void*(__thiscall*)(void* weaponClass, uint32_t arg0, uint32_t arg1);
             using FnIsRemote = bool(__thiscall*)(void* subObject);
             using FnDestroyWeapon = void(__thiscall*)(void* weapon);
+            using FnIteratorGet = void**(__thiscall*)(void* iterator);
+            using FnWeaponRelease = void(__thiscall*)(void* weapon);
+            using FnBallisticAim = bool(__thiscall*)(void* weapon, float* out, const float* target, uint32_t flag);
 
             FnTaskCall g_PickupChooseTarget = nullptr;
             FnGetObj g_GetObj = nullptr;
@@ -46,6 +57,9 @@ namespace BZROpenShim
             void* g_CarrierTrigger = nullptr;
             FnIsRemote g_IsRemote = nullptr;
             FnDestroyWeapon g_DestroyWeapon = nullptr;
+            FnIteratorGet g_WeaponIteratorGet = nullptr;
+            void* g_FireControlOwner = nullptr;
+            FnBallisticAim g_BallisticAim = nullptr;
 
             volatile long g_PickupLogs = 0;
             volatile long g_DispenserLogs = 0;
@@ -180,6 +194,133 @@ namespace BZROpenShim
                     g_DestroyWeapon(weapon);
             }
 
+            // Main thread only (simulation and HUD). One line per weapon class,
+            // because the simulate guard runs every tick.
+            void __cdecl LogWeaponWithoutOrdnance(void* weapon)
+            {
+                static void* seen[kMaxLogs] = {};
+                void* weaponClass = Field<void*>(weapon, 0x08);
+                for (void*& entry : seen)
+                {
+                    if (entry == weaponClass)
+                        return;
+                    if (entry)
+                        continue;
+                    entry = weaponClass;
+                    char name[32] = {};
+                    if (weaponClass)
+                        lstrcpynA(name, &Field<char>(weaponClass, 0x38), sizeof(name));
+                    Log(L"[WEAPONGUARD] weapon \"%hs\" has no ordnance: the ordnance ODF it names is not loaded; "
+                        L"it does not fire\n", name);
+                    return;
+                }
+            }
+
+            // Weapon classes whose Simulate reads the ordnance class at +0x0C
+            // unchecked, by the class signature at class+0x0C. Other classes
+            // check it themselves or have none by design. A charge gun's is null
+            // until it is charged, so it must not be listed here.
+            bool SimulateNeedsOrdnance(uint32_t signature)
+            {
+                switch (signature)
+                {
+                case 'BGUN': // beam gun
+                case 'LNCH': // launcher
+                case 'IMGL': // image launcher
+                case 'THML': // thermal launcher
+                case 'RDRL': // radar launcher (an object class, same slot)
+                case 'RDET': // remote detonator
+                case 'POPG': // popper gun
+                case 'TRGT': // targeting gun
+                    return true;
+                default:
+                    return false;
+                }
+            }
+
+            // The weapon loop in SimulateAll 0x00611270 passes over a weapon
+            // when the word at +0x10 of the object at weapon+0x10 is not zero,
+            // and reads nothing else from it first. This one is always passed over.
+            struct SkippedOwner
+            {
+                uint8_t pad[0x10];
+                uint16_t skip;
+            };
+            struct SkippedWeapon
+            {
+                uint8_t pad[0x10];
+                SkippedOwner* owner;
+            };
+            static_assert(offsetof(SkippedOwner, skip) == 0x10 && offsetof(SkippedWeapon, owner) == 0x10);
+            SkippedOwner g_SkippedOwner = { {}, 1 };
+            SkippedWeapon g_SkippedWeapon = { {}, &g_SkippedOwner };
+            void* g_SkippedWeaponPointer = &g_SkippedWeapon;
+
+            // Replaces the loop's iterator read (thiscall on the iterator,
+            // returns Weapon**). Stock Simulate clears the trigger every tick,
+            // so a weapon that is passed over still gets its Release (slot 3).
+            void** __fastcall WeaponSimulateGuard(void* iterator, void*)
+            {
+                void** slot = g_WeaponIteratorGet(iterator);
+                void* weapon = *slot;
+                void* weaponClass = Field<void*>(weapon, 0x08);
+                if (!weaponClass)
+                    return slot;
+                const uint32_t signature = Field<uint32_t>(weaponClass, 0x0C);
+                // A targeting gun also fires a lead shot to get its lock, from
+                // a second ordnance class (its leaderName or its own ODF).
+                const bool missing = !Field<void*>(weapon, 0x0C) ||
+                                     (signature == 'TRGT' && !Field<void*>(weapon, 0xC4));
+                if (!missing || !SimulateNeedsOrdnance(signature))
+                    return slot;
+                LogWeaponWithoutOrdnance(weapon);
+                (*static_cast<FnWeaponRelease**>(weapon))[3](weapon);
+                return &g_SkippedWeaponPointer;
+            }
+
+            // Replaces the first call of the AI fire control 0x00604130
+            // (0x00604154: thiscall on the owner, no stack arguments, result in
+            // eax). The caller's [ebp-0x10C] is the task and task+0xB4 its
+            // current weapon. For a radar launcher the function then reads the
+            // missile's object class unchecked. With none, leave through the
+            // function's own exit, 0x10FA bytes past the return address
+            // (0x00604159 -> 0x00605253), which restores everything from ebp.
+            __declspec(naked) void AiFireControlGuard()
+            {
+                __asm
+                {
+                    mov eax, [ebp - 0x10C]
+                    mov eax, [eax + 0xB4]
+                    test eax, eax
+                    je stock
+                    cmp dword ptr [eax + 0x0C], 0
+                    jne stock
+                    mov eax, [eax + 0x08]
+                    test eax, eax
+                    je stock
+                    cmp dword ptr [eax + 0x0C], 0x5244524C // 'RDRL'
+                    jne stock
+                    pop eax
+                    add eax, 0x10FA
+                    jmp eax
+                stock:
+                    jmp dword ptr [g_FireControlOwner]
+                }
+            }
+
+            // Replaces the ballistic aim call inside 0x0056B160 (thiscall on the
+            // weapon, three stack arguments, callee cleans them; false = the
+            // target is out of reach). The HUD asks for a selected weapon too,
+            // so this is reached without firing. Callers use *out either way.
+            bool __fastcall BallisticAimGuard(void* weapon, void*, float* out, const float* target, uint32_t flag)
+            {
+                if (Field<void*>(weapon, 0x0C))
+                    return g_BallisticAim(weapon, out, target, flag);
+                LogWeaponWithoutOrdnance(weapon);
+                *out = 0.0f;
+                return false;
+            }
+
             struct Guard
             {
                 const char* name;
@@ -194,6 +335,9 @@ namespace BZROpenShim
                 { kMineArmName, reinterpret_cast<void*>(MineArmGuard), &g_CarrierTrigger },
                 { kMineSimulateName, reinterpret_cast<void*>(MineSimulateGuard), reinterpret_cast<void**>(&g_IsRemote) },
                 { kMineRemoveName, reinterpret_cast<void*>(MineRemoveGuard), reinterpret_cast<void**>(&g_DestroyWeapon) },
+                { kWeaponSimulateName, reinterpret_cast<void*>(WeaponSimulateGuard), reinterpret_cast<void**>(&g_WeaponIteratorGet) },
+                { kFireControlName, reinterpret_cast<void*>(AiFireControlGuard), &g_FireControlOwner },
+                { kBallisticAimName, reinterpret_cast<void*>(BallisticAimGuard), reinterpret_cast<void**>(&g_BallisticAim) },
             };
 
             const Guard* FindGuard(const char* name)

@@ -998,6 +998,17 @@ namespace BZROpenShim::RenderProfiles::Dx11Compat
         return false;
     }
 
+    bool PairsCustomProgramWithFamily(const LegacyPassDesc& desc) noexcept
+    {
+        if (!desc.hasVertexRef || !desc.hasFragmentRef ||
+            desc.vertexProgram.empty() || desc.fragmentProgram.empty())
+        {
+            return false;
+        }
+        return IsKnownLegacyFamilyProgram(desc.vertexProgram) !=
+               IsKnownLegacyFamilyProgram(desc.fragmentProgram);
+    }
+
     CompatPath DecideCompatPath(LegacyPassKind kind,
                                 const LegacyPassDesc& desc,
                                 const CompatConfig& config,
@@ -1014,8 +1025,13 @@ namespace BZROpenShim::RenderProfiles::Dx11Compat
         switch (kind)
         {
         case LegacyPassKind::KnownLegacyFamily:
-            return config.compatEnabled ? CompatPath::FamilyRemap
-                                        : CompatPath::SkipShaderless;
+            if (!config.compatEnabled)
+            {
+                return CompatPath::SkipShaderless;
+            }
+            return desc.sourceSupported && PairsCustomProgramWithFamily(desc)
+                       ? CompatPath::KeepNative
+                       : CompatPath::FamilyRemap;
         case LegacyPassKind::TrueFixedFunction:
             if (!config.compatEnabled)
             {

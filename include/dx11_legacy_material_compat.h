@@ -154,6 +154,9 @@ namespace BZROpenShim::RenderProfiles::Dx11Compat
         // lit passes. Defaults to false -- the historical no-emissive
         // programs -- when the runtime cannot read it.
         bool lightingEnabled = false;
+        // Technique::isSupported() of the source technique: every program it
+        // names has a delegate that compiles on this renderer.
+        bool sourceSupported = false;
     };
 
     // The bounded two-unit support set: exactly two stages, both read, both
@@ -316,6 +319,12 @@ namespace BZROpenShim::RenderProfiles::Dx11Compat
     // stages read off the pass instead (IsSupportedTwoStageCombo).
     bool IsSupportedFixedFuncCombo(int textureUnits,
                                    std::string_view colorOp0) noexcept;
+
+    // True when one stage names a stock family and the other a program of the
+    // author's own. The pair is deliberate (#1809: a particle vertex program
+    // that leaves out the stock BGRA swizzle), so on a supported technique
+    // DecideCompatPath keeps it rather than replace the author's program.
+    bool PairsCustomProgramWithFamily(const LegacyPassDesc& desc) noexcept;
 
     // The program pair a synthesized compatibility technique must bind for a
     // chosen path. Returns false for the paths that synthesize nothing

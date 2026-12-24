@@ -87,6 +87,8 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed a crash in the multG capture-the-flag mode when a map has no [code]teamNa[/code] spawn path for a team. Stock reads the missing path without checking it; the team now spawns at another team's spawn path, or the map origin if there is none.
 [*] Fixed a crash from a ChargeGun with a negative ordnanceCount or a Launcher with a negative targetCount in its ODF. Stock does not range-check these counts, and a negative value crashes the game.
 [*] Fixed a crash when a dispenser weapon drops an object whose ODF is missing, and when a weapon mine names a weapon whose ODF is missing. The dispenser now does not fire, and the mine works without a weapon.
+[*] Fixed crashes when a weapon names an ordnance ODF that is missing (beam guns, launchers, detonators, popper guns, targeting guns and mortars). The weapon now does not fire.
+[*] Fixed a crash when a Lua error message contains a percent sign, such as %s. Stock logs the message as a format string.
 [*] Fixed a crash when a model has a skeleton but one of its parts is not attached to any bone. That part now moves with the whole unit.
 [*] Fixed a crash when a mission script calls Pickup on a scavenger. Stock reads the end of a path the scavenger does not have; it now goes to the scrap.
 [*] Fixed the game closing without a message when a mission script error is 1023 characters or longer, for example when a required Lua file is missing. The error box now opens with the text cut to fit, and openshim.log keeps more of it.

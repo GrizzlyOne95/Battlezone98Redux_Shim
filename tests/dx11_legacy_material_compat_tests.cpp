@@ -386,6 +386,47 @@ void TestStageMapping()
           "empty name resolves no stage");
 }
 
+void TestCustomProgramWithFamily()
+{
+    std::printf("TestCustomProgramWithFamily\n");
+    CompatConfig on;
+    on.compatEnabled = true;
+
+    // #1809: ISDFC_FX/ParticleAlphaBlend. The runtime reads no targets.
+    LegacyPassDesc mote = ProgramDesc("ISDFC_OgreParticle_vertex", nullptr,
+                                      "Effect_fragment", nullptr);
+    mote.textureUnits = 1;
+    const LegacyPassKind kind = ClassifyLegacyPass(mote);
+    Check(kind == LegacyPassKind::KnownLegacyFamily,
+          "custom vertex with a family fragment is still a family pass");
+    Check(DecideCompatPath(kind, mote, on, true) == CompatPath::FamilyRemap,
+          "an unsupported technique is still remapped");
+    mote.sourceSupported = true;
+    Check(DecideCompatPath(kind, mote, on, true) == CompatPath::KeepNative,
+          "a supported technique keeps the author's vertex program");
+
+    LegacyPassDesc customPs = ProgramDesc("Effect_vertex", nullptr,
+                                          "MyGlow_fragment", nullptr);
+    customPs.sourceSupported = true;
+    Check(DecideCompatPath(ClassifyLegacyPass(customPs), customPs, on, true) ==
+              CompatPath::KeepNative,
+          "a supported technique keeps the author's fragment program");
+
+    LegacyPassDesc stock = ProgramDesc("Effect_vertex", nullptr,
+                                       "Effect_fragment", nullptr);
+    stock.sourceSupported = true;
+    Check(DecideCompatPath(ClassifyLegacyPass(stock), stock, on, true) ==
+              CompatPath::FamilyRemap,
+          "a stock family pair is still remapped");
+
+    LegacyPassDesc half = ProgramDesc(nullptr, nullptr, "Effect_fragment",
+                                      nullptr);
+    half.sourceSupported = true;
+    Check(DecideCompatPath(ClassifyLegacyPass(half), half, on, true) ==
+              CompatPath::FamilyRemap,
+          "a pass with one stage missing is still remapped");
+}
+
 void TestResolveCompatPrograms()
 {
     std::printf("TestResolveCompatPrograms\n");
@@ -1569,6 +1610,7 @@ int main()
     TestParseCompatFlag();
     TestFamilyMapping();
     TestStageMapping();
+    TestCustomProgramWithFamily();
     TestResolveCompatPrograms();
     TestClassification();
     TestFixedFuncSupport();

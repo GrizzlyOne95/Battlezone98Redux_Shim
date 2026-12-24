@@ -254,6 +254,10 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Arm Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Simulate Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Weapon Mine Missing Weapon Remove Guard", false, {} },
+            // The same, for a weapon with no ordnance class (#1812).
+            { 0, HookEngine::PatchType::REL32, {}, "Weapon Missing Ordnance Simulate Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Fire Control Missing Ordnance Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Ballistic Aim Missing Ordnance Guard", false, {} },
             // SetAIControl after the mission has started (#1591).
             { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Tick", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Lua", false, {} },

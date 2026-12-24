@@ -3617,6 +3617,7 @@ namespace BZROpenShim::RenderProfiles
             }
             void* sourceTechnique = nullptr;
             std::string sourceScheme("default");
+            bool sourceSupported = false;
             for (const auto& c : candidates)
             {
                 if (c.index == sourceIndex)
@@ -3624,11 +3625,13 @@ namespace BZROpenShim::RenderProfiles
                     sourceTechnique = techApi.getTechnique(
                         material, static_cast<unsigned short>(c.index));
                     sourceScheme = c.scheme.empty() ? "default" : c.scheme;
+                    sourceSupported = c.supported;
                     break;
                 }
             }
 
             Dx11Compat::LegacyPassDesc desc = DescribeFirstPass(sourceTechnique);
+            desc.sourceSupported = sourceSupported;
             const Dx11Compat::LegacyPassKind kind =
                 Dx11Compat::ClassifyLegacyPass(desc);
             if (kind == Dx11Compat::LegacyPassKind::TrueFixedFunction)
@@ -3699,6 +3702,14 @@ namespace BZROpenShim::RenderProfiles
             {
             case Dx11Compat::CompatPath::KeepNative:
                 state.nativeSupported.fetch_add(1, std::memory_order_relaxed);
+                if (kind == Dx11Compat::LegacyPassKind::KnownLegacyFamily)
+                {
+                    LogCompatOnce("[DX11COMPAT] material=" + materialName +
+                                      " path=native reason=custom-program vs=" +
+                                      desc.vertexProgram + " ps=" +
+                                      desc.fragmentProgram,
+                                  LogLevel::Info);
+                }
                 break;
             case Dx11Compat::CompatPath::FamilyRemap:
             {
