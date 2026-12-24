@@ -721,6 +721,7 @@ namespace BZROpenShim
             entry.sourceClassId = sourceTreeProbe.source.classId;
             if (sourceTreeProbe.source.geomName[0])
                 strncpy_s(entry.sourceGeomName, sizeof(entry.sourceGeomName), sourceTreeProbe.source.geomName, _TRUNCATE);
+            entry.suppressed = IsActiveFragmentPieceSuppressed(entry.sourceGeomName);
 
             PrepareNativeChunkPayloads(sourceTreeProbe.ownerOgreEntity,
                 entry.meshName, sizeof(entry.meshName));

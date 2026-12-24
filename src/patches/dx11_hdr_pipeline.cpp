@@ -2462,9 +2462,9 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         void ReadHdrSun(bool& outSun, bool& outShafts, bool& outAutoExposure, bool& outHeat, bool& outTaa)
         {
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
-            outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
-            outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
-            outHeat = GetPrivateProfileIntA(kIniSection, kIniHeatKey, 0, iniPath.c_str()) != 0;
+            outSun = DiagnosticSwitch::IniBool(kIniSection, kIniSunKey, false, iniPath.c_str());
+            outShafts = DiagnosticSwitch::IniBool(kIniSection, kIniShaftsKey, false, iniPath.c_str());
+            outHeat = DiagnosticSwitch::IniBool(kIniSection, kIniHeatKey, false, iniPath.c_str());
             outAutoExposure = DiagnosticSwitch::Requested(kEnvAutoExposureSwitch, kIniSection, kIniAutoExposureKey);
             // [Graphics] AntiAliasing, when set, decides TAA; Auto keeps the key.
             std::string aaMode;

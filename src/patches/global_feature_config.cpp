@@ -56,6 +56,7 @@
 #include "dx11_hdr_pipeline.h"
 #include "dx11_hdr_output.h"
 #include "dx11_volumetric_fog.h"
+#include "dx11_soft_particles.h"
 #include "dx11_ssr.h"
 #include "chunk_batch_invalidation.h"
 #include "ai_range_policy.h"
@@ -1221,6 +1222,7 @@ namespace BZROpenShim
             ReloadDx11HdrOutputConfig();
             PhotoMode::ReloadConfig();
             ReloadDx11VolumetricFogConfig();
+            ReloadDx11SoftParticlesConfig();
             ReloadDx11SsrConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:

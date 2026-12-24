@@ -352,9 +352,15 @@ namespace BZROpenShim
 
         static bool IsSupportedFlagSourcePath(const std::filesystem::path& path)
         {
-            const std::string ext = ToLowerAscii(path.extension().string());
-            return ext == ".bmp" || ext == ".png" || ext == ".tga" ||
-                   ext == ".jpg" || ext == ".jpeg";
+            // Wide: path::string() throws on a name the ANSI code page
+            // cannot spell (#1857).
+            const std::wstring ext = path.extension().wstring();
+            for (const wchar_t* known : { L".bmp", L".png", L".tga", L".jpg", L".jpeg" })
+            {
+                if (_wcsicmp(ext.c_str(), known) == 0)
+                    return true;
+            }
+            return false;
         }
 
         static std::vector<std::filesystem::path> GetFlagDirectoryCandidates()
@@ -1100,8 +1106,18 @@ namespace BZROpenShim
                     continue;
 
                 FlagCatalogEntry catalogEntry = {};
-                catalogEntry.fileName = entry.path().filename().string();
-                catalogEntry.displayName = entry.path().stem().string();
+                try
+                {
+                    catalogEntry.fileName = entry.path().filename().string();
+                    catalogEntry.displayName = entry.path().stem().string();
+                }
+                catch (const std::exception&)
+                {
+                    // One such name used to take the whole picker down (#1857).
+                    Log(L"[FLAG] Skipped a flag image whose name this Windows code page cannot spell: %ls\n",
+                        entry.path().filename().c_str());
+                    continue;
+                }
                 catalogEntry.sourcePath = entry.path();
                 g_FlagCatalog.push_back(std::move(catalogEntry));
             }

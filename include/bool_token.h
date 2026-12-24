@@ -95,6 +95,20 @@ namespace BoolToken
         return TryParse(text.data(), text.size(), out);
     }
 
+    // One openshim.ini value: the first word, so a comment after it is ignored
+    // ("on ; my note"). False for anything that is not one of the words.
+    inline bool TryParseIniValue(const char* text, bool& out)
+    {
+        if (!text)
+            return false;
+        while (Detail::IsAsciiSpace(*text))
+            ++text;
+        size_t length = 0;
+        while (text[length] != '\0' && text[length] != ';' && !Detail::IsAsciiSpace(text[length]))
+            ++length;
+        return TryParse(text, length, out);
+    }
+
     // The reading for an opt-in switch such as OPENSHIM_TRACE_X: a set,
     // non-blank value turns it on unless it is one of the false words, so
     // OPENSHIM_TRACE_X=2 or =verbose also turns it on. Blank is off.

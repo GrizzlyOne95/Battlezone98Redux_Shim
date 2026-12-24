@@ -23,6 +23,8 @@
 
 #include "diagnostic_switch.h"
 #include "dx11_enhanced_fxaa.h"
+#include "dx11_enhanced_refraction.h"
+#include "dx11_hdr_pipeline.h"
 #include "engine_globals.h"
 #include "planet_environment.h"
 #include "render_profile_runtime.h"
@@ -916,6 +918,16 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
         SceneListener g_Listener;
         bool g_InMainViewport = false;
 
+        // The seam passes that must come before the grade when this listener is
+        // the first to reach the seam: special refraction, then the HDR resolve
+        // back to the 8-bit target (#1854). Each is a no-op when off or already
+        // done this frame.
+        void RunEarlierSeamPasses(unsigned queueGroup)
+        {
+            RunDx11EnhancedRefractionAtSceneBoundary(queueGroup);
+            ResolveDx11HdrPipelineAtSceneBoundary();
+        }
+
         void SceneListener::preRenderQueues()
         {
             g_InMainViewport = PassAllowed() && g_RegisteredSceneManager && IsMainViewportRenderingGuarded();
@@ -928,7 +940,10 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
             // No screen-space group was queued on the main viewport (no HUD):
             // its end is the seam, so the grade does not drop out.
             if (g_InMainViewport && !g_PassDoneThisFrame && PassAllowed())
+            {
+                RunEarlierSeamPasses(0xFFu);
                 RunSeam(0xFFu);
+            }
             g_InMainViewport = false;
         }
 
@@ -938,7 +953,10 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
             // FXAA, whichever listener Ogre runs first.
             if (queueGroup < kFirstScreenSpaceGroup || Dx11EnhancedFxaaScenePassArmed())
                 return;
-            RunDx11CinematicLookAtSceneBoundary(queueGroup);
+            if (g_PassDoneThisFrame || !g_RegisteredSceneManager || !PassAllowed() || !IsMainViewportRenderingGuarded())
+                return;
+            RunEarlierSeamPasses(queueGroup);
+            RunSeam(queueGroup);
         }
 
         void RemoveListenerGuarded(void* sceneManager)
