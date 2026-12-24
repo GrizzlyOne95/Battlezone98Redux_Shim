@@ -16,6 +16,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-24 | Rebuilt NSDF Harpy drone (`avharpy`, new mesh, textures and collision; no cockpit, it is a drone) on a private flat map, 14 shots over two runs, with the rebuilt Drone Carrier beside it. OpenShim build installed in the GOG3 test copy, DX11, background | **Pass.** It flies, turns and fires both wing guns from the muzzles; an AI Harpy kills a tank; an AI carrier launches one from its left side; damage smoke and death work; clean exit. The streak in first person is OpenShim's `LaserSight = 1`, not the model | DX9, OpenGL, multiplayer, slopes, long battles | Own model, not in this repository (Resurgence pack, local build); no pull request |
 | 2026-12-24 | `AiSkipUnbuildableItems` never installed: `ExpectedBytesMatchAt` refuses more than 16 bytes | Fixed before merge, this PR (#1839, row below) |
 | 2026-12-24 | Both uninstallers leave `bzloader.dll` and `early_addresses.ini` (and their backups) in the game folder | Fixed, this PR (#1318, row below) |
 | 2026-12-24 | A long ally or whisper chat line closes the receiving player's game: stock builds `<From: name> text` in a 100-byte stack buffer with no limit | Fixed, this PR (#1835, row below) |
