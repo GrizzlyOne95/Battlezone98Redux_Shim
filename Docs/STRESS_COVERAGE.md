@@ -175,6 +175,9 @@ Key = first cell of the row up to its first ` (`.
 | Weapon Mine Missing Weapon Arm Guard | assert:patch-status |
 | Weapon Mine Missing Weapon Simulate Guard | assert:patch-status |
 | Weapon Mine Missing Weapon Remove Guard | assert:patch-status |
+| Weapon Missing Ordnance Simulate Guard | assert:patch-status |
+| AI Fire Control Missing Ordnance Guard | assert:patch-status |
+| Ballistic Aim Missing Ordnance Guard | assert:patch-status |
 | Late SetAIControl Guard | assert:patch-status |
 | AI Control Toggle Tick | assert:patch-status |
 | AI Control Toggle Query Lua | assert:patch-status |

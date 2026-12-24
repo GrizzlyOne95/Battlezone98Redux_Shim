@@ -423,6 +423,15 @@ program name matches known BZR/legacy family
 
 Use the family-specific SM4 adapter.
 
+### A mod's own program beside a stock family program
+
+A pass that names a stock family on one stage and a program of its own on the
+other keeps both, natively, when Ogre reports the source technique as supported
+on D3D11 (`PairsCustomProgramWithFamily`, `path=native reason=custom-program`).
+The family adapter would replace the mod's program: `ISDFC_FX/*` particles lost
+the vertex program that leaves out the stock BGRA swizzle, and red drew blue
+(#1809). On an unsupported technique the pair is still remapped.
+
 ### Unknown custom programmable family
 
 ```text

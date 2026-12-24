@@ -186,6 +186,36 @@ namespace BZROpenShim
             InlineDetour32 g_EngineAlertDetour;
             FnEngineErrorAlert g_OrigEngineAlert = nullptr;
             bool g_EngineAlertLogAttempted = false;
+            FnEngineLog g_AlertTextLog = nullptr;
+
+            // Replaces `push text; call 0x007D6A70; add esp,4` in both stock
+            // alerts. They hand their finished text to the logger as its
+            // format, so a "%s" in a Lua error read a stray stack value (#1810).
+            void __cdecl LogFinishedAlertText(const char* text)
+            {
+                g_AlertTextLog("%s", text);
+            }
+
+            void InstallAlertTextLogFix()
+            {
+                uint32_t logger = 0;
+                const HookEngine::EngineRow loggerRow[] = { {"BzrNetLogger", &logger} };
+                if (!HookEngine::BindEngineRows("Alert text log fix", loggerRow))
+                    return;
+                g_AlertTextLog = reinterpret_cast<FnEngineLog>(static_cast<uintptr_t>(logger));
+                unsigned installed = 0;
+                constexpr const char* kCalls[] = {"EngineErrorAlert::LogCall", "EngineNoticeAlert::LogCall"};
+                for (const char* row : kCalls)
+                {
+                    uint32_t call = 0;
+                    const HookEngine::EngineRow callRow[] = { {row, &call} };
+                    if (HookEngine::BindEngineRows("Alert text log fix", callRow) &&
+                        RedirectCallTarget(call, logger, reinterpret_cast<uintptr_t>(&LogFinishedAlertText)))
+                        ++installed;
+                }
+                LogShimA(installed == 2 ? LogLevel::Info : LogLevel::Warn, kComponent,
+                         "[ALERT] alert text log fix: %u of 2 calls redirected", installed);
+            }
 
             void __cdecl EngineAlertLogHook(const char* fmt, ...)
             {
@@ -233,6 +263,7 @@ namespace BZROpenShim
             if (g_EngineAlertLogAttempted)
                 return;
             g_EngineAlertLogAttempted = true;
+            InstallAlertTextLogFix();
 
             uint32_t errorAlert = 0;
             const HookEngine::EngineRow rows[] = { {"EngineErrorAlert", &errorAlert} };
