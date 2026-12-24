@@ -670,12 +670,47 @@ def _apply_advisory_symbols_to_program(context, program, root_override: Path | N
 
 
 # Ghidra's EntryPointAnalyzer never gets through this program: 31 starts, none finished. Each start
-# kept a core busy and held back the string index of every other program. Use --force-analysis to try.
+# kept a core busy and held back the search index of every other program. Use --force-analysis to try.
 SKIP_AUTO_ANALYSIS = ("battlezone_dx11.exe",)
 
 
 def skips_auto_analysis(program_name: str, force_analysis: bool) -> bool:
     return not force_analysis and program_name.lower().startswith(SKIP_AUTO_ANALYSIS)
+
+
+_defined_strings: dict[str, list] = {}
+
+
+def match_strings(strings, query: str, limit: int) -> list:
+    wanted = query.lower()
+    return [s for s in strings if wanted in s.value.lower()][:limit]
+
+
+def apply_pyghidra_search_patch() -> None:
+    """pyghidra_mcp adds a whole program to its index in one batch. For big programs that fails and
+    leaves an empty index for good, so every search answered "nothing found"."""
+    from pyghidra_mcp.models import StringSearchResult
+    from pyghidra_mcp.tools import GhidraTools
+
+    original_search_code = GhidraTools.search_code
+
+    def search_strings(self, query, limit=100):
+        name = self.program_info.name
+        if name not in _defined_strings:
+            _defined_strings[name] = self.get_all_strings()
+        return [
+            StringSearchResult(value=s.value, address=s.address, similarity=1)
+            for s in match_strings(_defined_strings[name], query, limit)
+        ]
+
+    def search_code(self, *args, **kwargs):
+        collection = self.program_info.code_collection
+        if collection and collection.count() == 0:
+            raise ValueError("The code index of this binary is empty. Use search_symbols_by_name or search_strings.")
+        return original_search_code(self, *args, **kwargs)
+
+    GhidraTools.search_strings = search_strings
+    GhidraTools.search_code = search_code
 
 
 def apply_pyghidra_context_patch(args: argparse.Namespace) -> None:
@@ -743,6 +778,7 @@ def run_patched_pyghidra_mcp(args: argparse.Namespace) -> int:
 
     args.project_path.mkdir(parents=True, exist_ok=True)
     apply_pyghidra_context_patch(args)
+    apply_pyghidra_search_patch()
 
     pyghidra_args = build_pyghidra_args(args)
     old_argv = sys.argv[:]
