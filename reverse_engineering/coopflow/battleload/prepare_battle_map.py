@@ -83,6 +83,18 @@ def prepare(output: Path, map_name: str = "nbattle") -> None:
                 'ammoCost = 100\nlifeSpan = 1e30\nshotSpeed = 45.0\ndamageBallistic = 0\ndamageConcussion = 0\n'
                 f'damageFlame = 0\ndamageImpact = 0\n\n[SprayBombClass]\nbounceRatio = 0.5\ndeployName = "{deploy}"\n',
                 encoding="ascii")
+        # gsplmit lands like BZP's MITS Mine (#1864): no bounce, and a landing blast
+        # (1000 damage, 50 m). mpbugs.lua adds the BZP script rules that matter.
+        bomb = (output / "splmagbm.odf").read_text(encoding="ascii")
+        (output / "splmitbm.odf").write_text(
+            bomb.replace("xgasxpl", "splmitxp").replace("bounceRatio = 0.5", "bounceRatio = 0.0"), encoding="ascii")
+        (output / "gsplmit.odf").write_text(
+            (output / "gsplmag.odf").read_text(encoding="ascii").replace("splmagbm", "splmitbm").replace("gsplmag", "gsplmit"),
+            encoding="ascii")
+        (output / "splmitxp.odf").write_text(
+            '[ExplosionClass]\nclassLabel = "shockblast"\nexplSound = "xmv1.wav"\ndamageRadius = 50\n'
+            'damageBallistic = 0\ndamageConcussion = 1000\ndamageFlame = 0\ndamageImpact = 0\nparticleTypes = 0\n',
+            encoding="ascii")
         # maxAmmo 400 at 100 per stock Splinter bomb: four children per deploy.
         for building, payload in (("splchnb", "splintbm"), ("splpopb", "popper")):
             (output / (building + ".odf")).write_text(

@@ -21,9 +21,5 @@ namespace BZROpenShim
         // A deployed SprayBuilding is dead from damage (flags & 0x01000000).
         // Broadcasts the kill once per building.
         void __cdecl OnSplinterDead(void* sprayBuilding);
-
-        // Called before each MagnetMine::Simulate, which removes a mine that
-        // died of damage. Sends the kill for a tracked thrown mine.
-        void OnMagnetMineSimulate(void* mine);
     }
 }

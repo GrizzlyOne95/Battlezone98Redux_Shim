@@ -80,11 +80,16 @@ public static class Native {
         // The shell's corner buttons only take a press after a hover frame.
         // A background client can run at 8-10 fps (2026-12-06, two-PC runs), so
         // hover and hold each span several frames or the press is never seen.
+        // On a PC busy with other games the shell drops to 3 fps (2026-12-24):
+        // BZR_CLICK_SLOWDOWN=3 (1 to 10) multiplies both waits.
+        int slow;
+        if (!int.TryParse(Environment.GetEnvironmentVariable("BZR_CLICK_SLOWDOWN"), out slow)) slow = 1;
+        slow = Math.Max(1, Math.Min(10, slow));
         PostMessage(h, 0x0200, IntPtr.Zero, XY(x, y));          // WM_MOUSEMOVE
-        System.Threading.Thread.Sleep(400);
+        System.Threading.Thread.Sleep(400 * slow);
         PostMessage(h, 0x0200, IntPtr.Zero, XY(x, y));
         PostMessage(h, 0x0201, (IntPtr)1, XY(x, y));            // WM_LBUTTONDOWN
-        System.Threading.Thread.Sleep(300);
+        System.Threading.Thread.Sleep(300 * slow);
         PostMessage(h, 0x0202, IntPtr.Zero, XY(x, y));          // WM_LBUTTONUP
     }
     public static void Key(IntPtr h, int vk) {

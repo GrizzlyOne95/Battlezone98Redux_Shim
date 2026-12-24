@@ -19,7 +19,6 @@
 #include "patcher.h"
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
-#include "mp_splinter_sync_install.h"
 #include "shim_log.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
@@ -329,7 +328,6 @@ namespace BZROpenShim
 
         void __fastcall MagnetMineSimulateTeamFilterHook(void* thisPtr, void* /*edx*/, float dt)
         {
-            SplinterSync::OnMagnetMineSimulate(thisPtr); // before any path below removes a dead mine
             float range = 0.0f;
             if (g_MagnetZeroRangeGuardEnabled && TryGetUnsafeMagnetRange(thisPtr, range))
             {
