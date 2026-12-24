@@ -4856,7 +4856,15 @@ namespace BZROpenShim
             const ChunkResolvedBindingEntry* const suppressionBinding =
                 FindChunkResolvedBindingEntryForGeom(objectBytes, geomName);
             if (suppressionBinding && suppressionBinding->suppressed)
+            {
+                // A recycled address can still hold the previous piece's slot.
+                for (ChunkProxySlot& slot : g_ChunkProxySlots)
+                {
+                    if (slot.active && slot.objectBytes == objectBytes)
+                        ReleaseChunkProxySlot(slot, L"suppressed-piece");
+                }
                 return;
+            }
 
             if (g_ChunkProxySlots.size() != g_ChunkProxyCapacity)
                 g_ChunkProxySlots.resize(g_ChunkProxyCapacity);
