@@ -316,6 +316,16 @@ namespace
         Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROL_SMOOTHING") == "1", "negative key is not inverted again");
     }
 
+    void TestAnyNationToggleIsPositive()
+    {
+        FakeIni ini;
+        Check(Mapped(ini, "OPENSHIM_ANY_NATION_TOGGLE") == "<none>", "unset AnyNationToggle keeps the code default");
+        ini.Set("Fixes", "AnyNationToggle", "1");
+        Check(Mapped(ini, "OPENSHIM_ANY_NATION_TOGGLE") == "1", "AnyNationToggle = 1 turns the toggle on");
+        ini.Set("Fixes", "AnyNationToggle", "0");
+        Check(Mapped(ini, "OPENSHIM_ANY_NATION_TOGGLE") == "0", "AnyNationToggle = 0 turns it off");
+    }
+
     void TestRunInBackgroundMapping()
     {
         FakeIni ini;
@@ -679,6 +689,7 @@ int main()
     TestBooleanKeysNormalise();
     TestFactionFlameNamesIgnoreLegacyIniKey();
     TestDisableNamesInvertPositiveKeys();
+    TestAnyNationToggleIsPositive();
     TestRunInBackgroundMapping();
     TestNamesMatchWithoutCase();
     TestAbsentAndUnparseableKeys();

@@ -945,6 +945,9 @@ openshim_add_test(openshim_env_mapping_tests STD 20 SOURCES
     ../src/patches/openshim_env_mapping.cpp
 )
 
+# Options > Controls: which input.map line a keyboard rebind changes. Header only.
+openshim_add_test(input_map_rebind_policy_tests STD 20 SOURCES input_map_rebind_policy_tests.cpp)
+
 # [Fixes] AsciiSavePrecision: the replacement save formats round-trip every
 # float and double through the stock "%g"/"%lg" readers. Header only.
 openshim_add_test(ascii_save_precision_tests STD 20 SOURCES

@@ -10,6 +10,7 @@
 #include "shell_screens.h"
 #include "bzrnet_instrumentation.h"
 #include "hook_engine.h"
+#include "input_map_rebind_policy.h"
 #include "openshim_layout.h"
 #include "bool_token.h"
 #include "game_speed_policy.h"
@@ -1120,19 +1121,9 @@ namespace BZROpenShim
             return true;
         }
 
-        static const InputBindingCommandBlock* FindInputBindingCommandBlock(const std::string& command)
-        {
-            for (const InputBindingCommandBlock& block : g_InputBindingCommandBlocks)
-            {
-                if (block.command == command)
-                    return &block;
-            }
-            return nullptr;
-        }
-
-        // Rewrites only the primary positive keyboard token of a command block; all
-        // other lines (comments, mouse variants, negative guards, extra chords) are
-        // preserved verbatim.
+        // Rewrites the positive keyboard token of the command's keyboard block, or
+        // adds such a block when the command has only mouse ones. All other lines
+        // (comments, mouse variants, negative guards, extra chords) stay verbatim.
         static bool SetInputMapPrimaryKeyboardBinding(const std::string& command,
                                                       const std::string& keyName,
                                                       std::string& outError)
@@ -1144,54 +1135,9 @@ namespace BZROpenShim
                 return false;
             }
 
-            const InputBindingCommandBlock* block = FindInputBindingCommandBlock(command);
-            if (!block)
-            {
-                outError = "command " + command + " not found in input.map";
-                return false;
-            }
-
-            const InputBindingLineRef* primary = nullptr;
-            for (const InputBindingLineRef& lineRef : block->bindingLines)
-            {
-                if (lineRef.positive && _stricmp(lineRef.source.c_str(), "keyboard") == 0)
-                {
-                    primary = &lineRef;
-                    break;
-                }
-            }
-
             InputBindingDocument edited = g_InputMapDocument;
-            if (primary && primary->lineIndex < edited.lines.size())
-            {
-                const std::string& original = edited.lines[primary->lineIndex];
-                const size_t signPos = original.find('+');
-                const std::string prefix =
-                    signPos == std::string::npos ? std::string("\t") : original.substr(0, signPos);
-                edited.lines[primary->lineIndex] = prefix + "+ keyboard " + keyName;
-            }
-            else
-            {
-                size_t insertAt = SIZE_MAX;
-                if (block->headerLineIndex != SIZE_MAX &&
-                    block->headerLineIndex + 1 <= edited.lines.size())
-                {
-                    insertAt = block->headerLineIndex + 1;
-                }
-                else if (block->closeLineIndex != SIZE_MAX &&
-                         block->closeLineIndex <= edited.lines.size())
-                {
-                    insertAt = block->closeLineIndex;
-                }
-
-                if (insertAt == SIZE_MAX)
-                {
-                    outError = "no insertion point for " + command + " in input.map";
-                    return false;
-                }
-
-                edited.lines.insert(edited.lines.begin() + insertAt, "\t+ keyboard " + keyName);
-            }
+            if (!BZROpenShim::InputMapRebind::Apply(g_InputBindingCommandBlocks, command, keyName, edited.lines, outError))
+                return false;
 
             // BZ2 Control Scheme swaps the engine to input_bz2.map; never write
             // a document into a map other than the one it was read from.
