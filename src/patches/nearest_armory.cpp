@@ -7,17 +7,20 @@
 // The option changes where stock looks, not what it does then: cost, wait and
 // launch stay the engine's own.
 //
-//   * Four calls to Team::GetSlot(3): the player's Get Repair / Get Reload
-//     orders, and the start of the repair and reload tasks AI units use.
-//   * Two reads of the target's team slot, later in those tasks: stock sends
+//   * Six calls to Team::GetSlot(3): the player's Get Repair / Get Reload
+//     orders, and the start of the repair and reload tasks (Scavengers and
+//     Tugs have a repair task of their own).
+//   * Four reads of the target's team slot, later in those tasks: stock sends
 //     the pod order only when it is 3 and otherwise walks the unit to the
 //     target as if it were a depot.
+//   * Seven calls to Team::GetSlot(3) in the units' order lists, which offer
+//     Get Repair and Get Reload only while that Armory can launch a pod.
 //   * RtsAutoResupply asks NearestServiceArmory() for its direct pods.
 //
 // Choice: the nearest deployed Armory of the team that has no order and passes
 // the engine's own "can launch this pod" test; else the nearest deployed one
 // (the caller waits for it, or drops it, as stock does); else slot 3. With one
-// Armory the answer is always the stock one. In co-op an Armory another
+// Armory, in slot 3, the answer is always the stock one. In co-op an Armory another
 // machine owns is never picked, since only its owner can command it.
 //
 // Copyright (C) 2026 BZR Open Shim contributors
@@ -70,6 +73,13 @@ namespace BZROpenShim::Hooks
             return *reinterpret_cast<const T*>(static_cast<const uint8_t*>(obj) + offset);
         }
 
+        bool IsServiceArmory(const void* obj, const void* team)
+        {
+            return obj && Field<uint32_t>(obj, 0) == g_ArmoryVtable && Field<void*>(obj, kTeamPtrOffset) == team &&
+                   Field<uint8_t>(obj, kOwnershipOffset) != kRemoteCopy &&
+                   Field<int>(obj, kArmoryStateOffset) == kArmoryDeployed;
+        }
+
         void* Choose(void* team, void* unit, void* stock, bool repair)
         {
             void* best = nullptr;
@@ -91,10 +101,7 @@ namespace BZROpenShim::Hooks
                 for (void* const* it = first; it != last; ++it)
                 {
                     void* const obj = *it;
-                    if (!obj || Field<uint32_t>(obj, 0) != g_ArmoryVtable ||
-                        Field<void*>(obj, kTeamPtrOffset) != team ||
-                        Field<uint8_t>(obj, kOwnershipOffset) == kRemoteCopy ||
-                        Field<int>(obj, kArmoryStateOffset) != kArmoryDeployed)
+                    if (!IsServiceArmory(obj, team))
                         continue;
                     const bool free = Field<int>(obj, kCommandOffset) == 0 && canLaunch(obj);
                     const float dx = Field<float>(obj, kPosXOffset) - ux;
@@ -122,80 +129,162 @@ namespace BZROpenShim::Hooks
             return best;
         }
 
-        // process = the unit's running task; its unit is at +0x34.
-        void* __cdecl LookupRepair(void* team, void* process)
+        // The order list only asks whether some Armory can launch a repair pod.
+        // It is built per unit, so slot 3 and the last answer's place in the
+        // list are tried first, and "none" is kept for a moment.
+        void* FindLaunchable(void* team, void* stock)
         {
-            return NearestServiceArmory(team, Field<void*>(process, 0x34), Field<void*>(team, kArmorySlot * 4), true);
+            static size_t s_hint = 0;
+            static void* s_noneTeam = nullptr;
+            static DWORD s_noneTick = 0;
+            __try
+            {
+                const FnCanLaunch canLaunch = reinterpret_cast<FnCanLaunch>(static_cast<uintptr_t>(g_CanRepair));
+                if (!team || (stock && canLaunch(stock)))
+                    return stock;
+                const DWORD now = GetTickCount();
+                if (team == s_noneTeam && now - s_noneTick < 250)
+                    return stock;
+                const uint8_t* const vec = *reinterpret_cast<uint8_t* const*>(static_cast<uintptr_t>(g_ObjectList));
+                if (!vec)
+                    return stock;
+                void* const* const first = Field<void* const*>(vec, 0);
+                void* const* const last = Field<void* const*>(vec, 4);
+                if (!first || last < first || static_cast<size_t>(last - first) > kMaxListed)
+                    return stock;
+                const size_t count = static_cast<size_t>(last - first);
+                if (s_hint < count && IsServiceArmory(first[s_hint], team) && canLaunch(first[s_hint]))
+                    return first[s_hint];
+                for (size_t i = 0; i < count; ++i)
+                {
+                    if (!IsServiceArmory(first[i], team) || !canLaunch(first[i]))
+                        continue;
+                    s_hint = i;
+                    return first[i];
+                }
+                s_noneTeam = team;
+                s_noneTick = now;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            return stock;
         }
 
-        void* __cdecl LookupReload(void* team, void* process)
+        // Stands in for Team::GetSlot(3) in the order lists: thiscall, one
+        // stack argument popped here, as __fastcall does.
+        void* __fastcall MenuLookup(void* team, void*, int slot)
         {
-            return NearestServiceArmory(team, Field<void*>(process, 0x34), Field<void*>(team, kArmorySlot * 4), false);
+            void* const stock = Field<void*>(team, static_cast<size_t>(slot) * 4);
+            return g_Active ? FindLaunchable(team, stock) : stock;
         }
 
-        // Stand in for Team::GetSlot at the four sites. Entry, read from the
-        // code before each call: ecx = Team*, [esp+4] = 3 (callee pops it),
-        // ebp = the caller's frame, which keeps the task at [ebp-0x10] (repair
-        // and reload tasks) or [ebp-4] (the player's orders). Result in eax;
-        // the callers reload ecx and edx.
-#define OPENSHIM_ARMORY_LOOKUP(name, slot, target)                                                                     \
+        void* __cdecl LookupRepair(void* team, void* unit)
+        {
+            return NearestServiceArmory(team, unit, Field<void*>(team, kArmorySlot * 4), true);
+        }
+
+        void* __cdecl LookupReload(void* team, void* unit)
+        {
+            return NearestServiceArmory(team, unit, Field<void*>(team, kArmorySlot * 4), false);
+        }
+
+        // Stand in for Team::GetSlot at the six order and task sites. Entry,
+        // read from the code before each call: ecx = Team*, [esp+4] = 3 (callee
+        // pops it), ebp = the caller's frame, which keeps the task at
+        // [ebp - frame]; the task keeps its unit at +unit. Result in eax; the
+        // callers reload ecx and edx.
+#define OPENSHIM_ARMORY_LOOKUP(name, frame, unit, target)                                                              \
         __declspec(naked) void name()                                                                                  \
         {                                                                                                              \
-            __asm mov eax, [ebp - slot]                                                                                \
-            __asm push eax                                                                                             \
+            __asm mov eax, [ebp - frame]                                                                               \
+            __asm push dword ptr [eax + unit]                                                                          \
             __asm push ecx                                                                                             \
             __asm call target                                                                                          \
             __asm add esp, 8                                                                                           \
             __asm ret 4                                                                                                \
         }
-        OPENSHIM_ARMORY_LOOKUP(TaskRepairLookup, 0x10, LookupRepair)
-        OPENSHIM_ARMORY_LOOKUP(TaskReloadLookup, 0x10, LookupReload)
-        OPENSHIM_ARMORY_LOOKUP(OrderRepairLookup, 4, LookupRepair)
-        OPENSHIM_ARMORY_LOOKUP(OrderReloadLookup, 4, LookupReload)
+        OPENSHIM_ARMORY_LOOKUP(TaskRepairLookup, 0x10, 0x34, LookupRepair)
+        OPENSHIM_ARMORY_LOOKUP(TaskReloadLookup, 0x10, 0x34, LookupReload)
+        OPENSHIM_ARMORY_LOOKUP(ScavengerTaskLookup, 0x10, 0x28, LookupRepair)
+        OPENSHIM_ARMORY_LOOKUP(TugTaskLookup, 0x10, 0x20, LookupRepair)
+        OPENSHIM_ARMORY_LOOKUP(OrderRepairLookup, 4, 0x34, LookupRepair)
+        OPENSHIM_ARMORY_LOOKUP(OrderReloadLookup, 4, 0x34, LookupReload)
 #undef OPENSHIM_ARMORY_LOOKUP
 
         // Stands in for the target's team slot getter (thiscall, no arguments).
+        // Not tied to the option: only our choice can put an Armory outside
+        // slot 3 here, and a task that already waits on one must finish.
         int __fastcall TargetSlot(void* target)
         {
-            if (g_Active && Field<uint32_t>(target, 0) == g_ArmoryVtable)
+            if (Field<uint32_t>(target, 0) == g_ArmoryVtable)
                 return kArmorySlot;
             return Field<int>(target, kTeamSlotOffset);
+        }
+
+        template <typename Fn>
+        uintptr_t At(Fn* function)
+        {
+            return reinterpret_cast<uintptr_t>(function);
         }
 
         bool InstallCalls()
         {
             uint32_t getSlot = 0, slotOf = 0;
-            uint32_t at[6] = {};
+            struct Site
+            {
+                const char* row;
+                bool targetSlot; // replaces the slot getter, not GetSlot
+                uintptr_t to;
+                uint32_t at;
+            };
+            Site sites[] = {
+                { "RepairTaskTargetSlotCall", true, At(&TargetSlot), 0 },
+                { "ReloadTaskTargetSlotCall", true, At(&TargetSlot), 0 },
+                { "ScavengerRepairTaskTargetSlotCall", true, At(&TargetSlot), 0 },
+                { "TugRepairTaskTargetSlotCall", true, At(&TargetSlot), 0 },
+                { "RepairTaskArmoryCall", false, At(&TaskRepairLookup), 0 },
+                { "ReloadTaskArmoryCall", false, At(&TaskReloadLookup), 0 },
+                { "ScavengerRepairTaskArmoryCall", false, At(&ScavengerTaskLookup), 0 },
+                { "TugRepairTaskArmoryCall", false, At(&TugTaskLookup), 0 },
+                { "RepairOrderArmoryCall", false, At(&OrderRepairLookup), 0 },
+                { "ReloadOrderArmoryCall", false, At(&OrderReloadLookup), 0 },
+                { "HoverCraftMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "ScavengerMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "ApcMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "HowitzerMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "MinelayerMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "TugMenuArmoryCall", false, At(&MenuLookup), 0 },
+                { "TurretTankMenuArmoryCall", false, At(&MenuLookup), 0 },
+            };
+            constexpr int kSites = static_cast<int>(sizeof(sites) / sizeof(sites[0]));
             const HookEngine::EngineRow rows[] = {
                 { "ArmoryVtable", &g_ArmoryVtable },
                 { "ArmoryCanLaunchRepair", &g_CanRepair },
                 { "ArmoryCanLaunchReload", &g_CanReload },
                 { "TeamGetSlot", &getSlot },
                 { "HudFadeGetMaxPilots", &slotOf }, // the shared [this+0x178] getter
-                { "RepairTaskTargetSlotCall", &at[0] },
-                { "ReloadTaskTargetSlotCall", &at[1] },
-                { "RepairTaskArmoryCall", &at[2] },
-                { "ReloadTaskArmoryCall", &at[3] },
-                { "RepairOrderArmoryCall", &at[4] },
-                { "ReloadOrderArmoryCall", &at[5] },
             };
+            for (Site& site : sites)
+            {
+                const HookEngine::EngineRow row[] = { { site.row, &site.at } };
+                if (!HookEngine::BindEngineRows("Nearest armory pods", row))
+                    return false;
+            }
             if (!HookEngine::BindEngineRows("Nearest armory pods", rows) ||
                 !VtableTypeNameMatches(g_ArmoryVtable, ".?AVArmory@@"))
                 return false;
             g_ObjectList = HookEngine::ResolveNamedAddress("GameObject::objectList");
             if (!g_ObjectList)
                 return false;
-            const uintptr_t to[6] = {
-                reinterpret_cast<uintptr_t>(&TargetSlot),        reinterpret_cast<uintptr_t>(&TargetSlot),
-                reinterpret_cast<uintptr_t>(&TaskRepairLookup),  reinterpret_cast<uintptr_t>(&TaskReloadLookup),
-                reinterpret_cast<uintptr_t>(&OrderRepairLookup), reinterpret_cast<uintptr_t>(&OrderReloadLookup),
-            };
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < kSites; ++i)
             {
-                if (RedirectCallTarget(at[i], i < 2 ? slotOf : getSlot, to[i]))
+                const uint32_t stock = sites[i].targetSlot ? slotOf : getSlot;
+                if (RedirectCallTarget(sites[i].at, stock, sites[i].to))
                     continue;
                 while (--i >= 0)
-                    RedirectCallTarget(at[i], to[i], i < 2 ? slotOf : getSlot);
+                    RedirectCallTarget(sites[i].at, sites[i].to,
+                                       sites[i].targetSlot ? slotOf : getSlot);
                 return false;
             }
             return true;

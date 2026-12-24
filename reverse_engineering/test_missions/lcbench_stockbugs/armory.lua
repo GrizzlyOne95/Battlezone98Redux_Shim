@@ -1,7 +1,8 @@
 -- lcbench overlay for [Gameplay] NearestArmoryPods. Teams 1 and 2 each get two
 -- armories: A, built first (the team's armory slot), 260 m from a damaged tank,
 -- and B, 60 m from it. The tank is sent for repair, then for ammo, one at a
--- time, then A is removed and B must still serve. The clock starts when all
+-- time, then a Scavenger and a Tug for repair (they have a task of their own),
+-- then one unit of every other order-list class is added, A is removed and B must still serve. The clock starts when all
 -- four armories are deployed.
 -- Every pod built is printed with the armory nearest to where it appeared.
 -- Stock: every pod from A, none after A is gone. Option on: from B.
@@ -28,6 +29,11 @@ local function report()
     end
   end
   pods = {}
+end
+local function extra(odf, team, order)
+  local s = T[team]; local u = BuildObject(odf, team, s.home); s.more = (s.more or 0) + 1
+  SetPosition(u, at(60 + s.more * 9, team == 1 and 100 or 500)); SetCurHealth(u, GetMaxHealth(u) * 0.4)
+  if order then say(odf .. " team " .. team .. " repair order"); SetCommand(u, AiCommand.GET_REPAIR, 1) end
 end
 local function hurt(repair)
   for _, s in pairs(T) do
@@ -73,6 +79,9 @@ function Update()
   end
   if t == 2 then say("repair order"); hurt(true) end
   if t == 22 then say("reload order"); hurt(false) end
-  if t == 42 then say("A removed"); for _, s in pairs(T) do RemoveObject(s.A) end end
-  if t == 45 then say("repair order, only B left"); hurt(true) end
+  if t == 32 then extra("avscav", 1, true); extra("avscav", 2, true) end
+  if t == 42 then extra("avhaul", 1, true); extra("avhaul", 2, true) end
+  if t == 50 then for _, o in ipairs({ "avmine", "avapc", "avartl", "avturr" }) do extra(o, 1) end end
+  if t == 52 then say("A removed"); for _, s in pairs(T) do RemoveObject(s.A) end end
+  if t == 60 then say("repair order, only B left"); hurt(true) end
 end

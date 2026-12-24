@@ -4133,7 +4133,8 @@ RtsSmartRepairReload = 0
 ; With more than one Armory, repair and ammo pods come from the nearest Armory
 ; that is free and can pay for the pod (stock: always the first one built,
 ; however far away or busy). Covers Get Repair, Get Reload, AI units that go
-; for service on their own, and RtsAutoResupply. All teams.
+; for service on their own, and RtsAutoResupply. The menu also offers the two
+; orders while only another Armory can launch a pod. All teams.
 ; Single player and co-op maps only; in co-op each player's own setting counts.
 ;
 ; Accepted: boolean. Default: OFF.

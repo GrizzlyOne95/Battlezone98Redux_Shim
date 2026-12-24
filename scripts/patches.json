@@ -11481,6 +11481,72 @@
       "address": "0x005FC78F",
       "expected": "E8 0C F4 E5 FF 83 F8 03 75 6A",
       "identity": "AI reload task: as RepairTaskTargetSlotCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ScavengerRepairTaskArmoryCall",
+      "address": "0x005C4FEB",
+      "expected": "E8 80 BF 01 00 89 45 E8 8B 4D F0 8B",
+      "identity": "Start of the Scavenger repair task: call Team::GetSlot(3), ecx = Team*, the task at [ebp-0x10] with its unit at +0x28. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "TugRepairTaskArmoryCall",
+      "address": "0x005EF29B",
+      "expected": "E8 D0 1C FF FF 89 45 E8 8B 4D F0 8B",
+      "identity": "Start of the Tug repair task: as ScavengerRepairTaskArmoryCall, its unit at +0x20. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ScavengerRepairTaskTargetSlotCall",
+      "address": "0x005C555D",
+      "expected": "E8 3E 66 E9 FF 83 F8 03 75 6A 8B 55",
+      "identity": "Scavenger repair task: as RepairTaskTargetSlotCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "TugRepairTaskTargetSlotCall",
+      "address": "0x005EF7ED",
+      "expected": "E8 AE C3 E6 FF 83 F8 03 75 6A 8B 55",
+      "identity": "Tug repair task: as RepairTaskTargetSlotCall. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "HoverCraftMenuArmoryCall",
+      "address": "0x004EBE48",
+      "expected": "E8 23 51 0F 00 89 45 F0 83 7D F0 00",
+      "identity": "HoverCraft order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ScavengerMenuArmoryCall",
+      "address": "0x005C234F",
+      "expected": "E8 1C EC 01 00 89 45 F4 83 7D F4 00",
+      "identity": "Scavenger order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "ApcMenuArmoryCall",
+      "address": "0x00470B77",
+      "expected": "E8 F4 03 17 00 89 45 EC 83 7D EC 00",
+      "identity": "Apc order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "HowitzerMenuArmoryCall",
+      "address": "0x004F10B8",
+      "expected": "E8 B3 FE 0E 00 89 45 F0 83 7D F0 00",
+      "identity": "Howitzer order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "MinelayerMenuArmoryCall",
+      "address": "0x00511A8F",
+      "expected": "E8 DC F4 0C 00 89 45 F4 83 7D F4 00",
+      "identity": "Minelayer order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "TugMenuArmoryCall",
+      "address": "0x005ED328",
+      "expected": "E8 43 3C FF FF 89 45 F0 83 7D F0 00",
+      "identity": "Tug order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
+    },
+    {
+      "name": "TurretTankMenuArmoryCall",
+      "address": "0x005F5B1F",
+      "expected": "E8 4C B4 FE FF 89 45 F0 83 7D F0 00",
+      "identity": "TurretTank order list: call Team::GetSlot(3), ecx = Team*. Get Repair and Get Reload are offered when this Armory passes ArmoryCanLaunchRepair, or a depot is there. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413)."
     }
   ],
   "module_addresses": [
