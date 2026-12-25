@@ -98,6 +98,9 @@ namespace BZROpenShim
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
+        // Last frame's auto exposure, unbound (0) while there is none: for a
+        // picture that must keep its own colours (osh_film_dash.hlsl).
+        constexpr UINT kExposureSrvSlot = 29;
         constexpr float kHdrLinearMagic = 8193.5f;
         constexpr float kHdrVolFogMagic = 8195.5f;
         // The jitter averages several sub-pixel positions, so materials can
@@ -874,6 +877,7 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             ComPtr<ID3D11Texture2D> flagTexture, flagVolFogTexture;
             ComPtr<ID3D11ShaderResourceView> flagSrv, flagVolFogSrv;
             float flagMipBias = 0.0f; // what both flag textures hold in texel 1
+            float flagExposure = 0.0f; // and in texel 2
 
             UINT width = 0, height = 0, sampleCount = 0, sampleQuality = 0;
             DXGI_FORMAT skyFormat = DXGI_FORMAT_UNKNOWN;
@@ -1429,7 +1433,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             {
                 D3D11_TEXTURE2D_DESC flag{};
                 // Texel 0: the HDR flag. Texel 1: the material mip bias.
-                flag.Width = 2;
+                // Texel 2: the fixed exposure (HdrExposure).
+                flag.Width = 3;
                 flag.Height = 1;
                 flag.MipLevels = 1;
                 flag.ArraySize = 1;
@@ -1437,15 +1442,16 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                 flag.SampleDesc.Count = 1;
                 flag.Usage = D3D11_USAGE_DEFAULT;
                 flag.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                const float magic[2] = { kHdrLinearMagic, 0.0f };
+                const float magic[3] = { kHdrLinearMagic, 0.0f, g_Exposure };
                 D3D11_SUBRESOURCE_DATA init{ magic, sizeof(magic), 0 };
-                const float volMagic[2] = { kHdrVolFogMagic, 0.0f };
+                const float volMagic[3] = { kHdrVolFogMagic, 0.0f, g_Exposure };
                 D3D11_SUBRESOURCE_DATA initVol{ volMagic, sizeof(volMagic), 0 };
                 ok = SUCCEEDED(device->CreateTexture2D(&flag, &init, &g_Runtime.flagTexture)) &&
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv)) &&
                      SUCCEEDED(device->CreateTexture2D(&flag, &initVol, &g_Runtime.flagVolFogTexture)) &&
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagVolFogTexture.Get(), nullptr, &g_Runtime.flagVolFogSrv));
                 g_Runtime.flagMipBias = 0.0f;
+                g_Runtime.flagExposure = magic[2];
                 D3D11_TEXTURE2D_DESC expDesc{};
                 expDesc.Width = 1; expDesc.Height = 1; expDesc.MipLevels = 1; expDesc.ArraySize = 1;
                 expDesc.Format = DXGI_FORMAT_R32_FLOAT; expDesc.SampleDesc.Count = 1;
@@ -2050,15 +2056,20 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             // Only while this frame is jittered: without the averaging, a sharper
             // mip would just shimmer.
             const float mipBias = g_TaaJitterCamera ? kTaaMipBias : 0.0f;
-            if (mipBias != g_Runtime.flagMipBias)
+            const float exposure = g_Exposure;
+            if (mipBias != g_Runtime.flagMipBias || exposure != g_Runtime.flagExposure)
             {
-                const float flag[2] = { kHdrLinearMagic, mipBias };
-                const float volFlag[2] = { kHdrVolFogMagic, mipBias };
+                const float flag[3] = { kHdrLinearMagic, mipBias, exposure };
+                const float volFlag[3] = { kHdrVolFogMagic, mipBias, exposure };
                 ctx->UpdateSubresource(g_Runtime.flagTexture.Get(), 0, nullptr, flag, sizeof(flag), 0);
                 ctx->UpdateSubresource(g_Runtime.flagVolFogTexture.Get(), 0, nullptr, volFlag, sizeof(volFlag), 0);
                 g_Runtime.flagMipBias = mipBias;
+                g_Runtime.flagExposure = exposure;
             }
             ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &flagSrv);
+            ID3D11ShaderResourceView* const exposureSrv = g_AutoExposureEnabled && g_Runtime.exposureValid
+                ? g_Runtime.exposureSrv[g_Runtime.exposureIdx].Get() : nullptr;
+            ctx->PSSetShaderResources(kExposureSrvSlot, 1, &exposureSrv);
             g_InHdrPass = true;
             g_InHdrPassAtomic.store(true, std::memory_order_release);
             g_ResolvedThisFrame = false;
@@ -2092,6 +2103,7 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             // Unbind linear HDR flag before HUD/UI draws.
             ID3D11ShaderResourceView* nullFlag = nullptr;
             ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &nullFlag);
+            ctx->PSSetShaderResources(kExposureSrvSlot, 1, &nullFlag); // written below
 
             if (g_Runtime.sampleCount > 1 && g_Runtime.hdrResolved)
             {

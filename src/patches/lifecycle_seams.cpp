@@ -6,6 +6,7 @@
 #include "native_hud_runtime.h"
 #include "hud_feedback.h"
 #include "hud_visibility.h"
+#include "intro_cockpit.h"
 #include "ui_controller.h"
 #include "photo_mode.h"
 #include "unit_damage.h"
@@ -139,6 +140,7 @@ namespace BZROpenShim
             ForgetLaserSightSceneResources(L"clearScene");
             ForgetRtsMarkersSceneResources(L"clearScene");
             ForgetPilotFlashlight(L"clearScene");
+            IntroCockpit::SceneEnding(sceneManager, false);
             SceneMutationDrainSceneTeardown();
             ForgetMultiplayerFlagSceneResources(L"clearScene");
             if (g_OgreFn_ClearSceneOriginal)
@@ -162,6 +164,7 @@ namespace BZROpenShim
             ForgetLaserSightSceneResources(L"destroyAllMovableObjects");
             ForgetRtsMarkersSceneResources(L"destroyAllMovableObjects");
             ForgetPilotFlashlight(L"destroyAllMovableObjects");
+            IntroCockpit::SceneEnding(sceneManager, false);
             SceneMutationDrainSceneTeardown();
             ForgetMultiplayerFlagSceneResources(L"destroyAllMovableObjects");
             if (g_OgreFn_DestroyAllMovablesOriginal)
@@ -244,6 +247,7 @@ namespace BZROpenShim
             DestroySkinnedGibSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyShellCasingSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyProducerRallySceneObjects(sceneManager, L"destroyAllEntities");
+            IntroCockpit::SceneEnding(sceneManager, true);
             DestroyLaserSightSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyRtsPlacementSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyChunkProxySceneObjects(sceneManager, L"destroyAllEntities");

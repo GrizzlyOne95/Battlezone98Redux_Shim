@@ -55,6 +55,7 @@ namespace BZROpenShim::ContextualHud
         std::atomic<CommandPanelAfterRender> g_commandAfter[kMaxCommandScopes] = {};
         std::atomic<bool> g_keepCompass{false};
         std::atomic<uint32_t> g_externalOwner{0};
+        std::atomic<uint32_t> g_dashOwner{0};
         std::atomic<float> g_opacity[kGroups] = {1,1,1,1,1,1,1};
         thread_local float g_drawOpacity = 1;
         uint64_t g_retry = 0;
@@ -655,6 +656,8 @@ namespace BZROpenShim::ContextualHud
         {
             g_plateRect = {x, y, w, h, GetTickCount64()};
             if (ExternallyOwned(Group::Weapons)) return;
+            // It also holds the hull and ammo bars, and covers the dash's ball.
+            if (g_dashOwner.load(std::memory_order_acquire)) return;
             const float previous = BeginDraw(Group::Weapons);
             __try { reinterpret_cast<SizedSprite>(g_sizedSprite)(v,material,id,x,y,w,h,flags,z); }
             __finally { EndDraw(previous); }
@@ -813,6 +816,24 @@ namespace BZROpenShim::ContextualHud
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
         }
 
+        bool ReadGauges(PlayerGauges& out) noexcept
+        {
+            __try
+            {
+                void* player = reinterpret_cast<Current>(g_getPlayer)();
+                void* team = reinterpret_cast<Current>(g_getTeam)();
+                if (!player || !team) return false;
+                out.hull = reinterpret_cast<Health>(g_health)(player);
+                out.maxHull = reinterpret_cast<Health>(g_maxHealth)(player);
+                out.ammo = reinterpret_cast<Value>(g_ammo)(player);
+                out.maxAmmo = reinterpret_cast<Value>(g_maxAmmo)(player);
+                out.scrap = reinterpret_cast<Value>(g_values[0])(team);
+                out.pilots = reinterpret_cast<Value>(g_values[2])(team);
+                return out.ammo <= 100000000u && out.maxAmmo <= 100000000u && out.scrap <= 100000000u && out.pilots <= 100000000u;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
         int Integer(const std::string& key, int fallback, int low, int high)
         {
             std::string value;
@@ -842,14 +863,29 @@ namespace BZROpenShim::ContextualHud
         x = rect.x; y = rect.y; w = rect.w; h = rect.h;
         return true;
     }
-    bool ResourceDrawAdaptersNeeded() noexcept { return g_ready.load(std::memory_order_acquire) && g_resources.load(std::memory_order_relaxed); }
+    bool ResourceDrawAdaptersNeeded() noexcept { return g_ready.load(std::memory_order_acquire) && (g_resources.load(std::memory_order_relaxed) || g_dashOwner.load(std::memory_order_relaxed)); }
     uint32_t ExternalOwnership() noexcept {return g_externalOwner.load(std::memory_order_acquire);}
     bool ExternallyOwned(Group group) noexcept
     {
         using namespace HudOwnership;
         const uint32_t bit=group==Group::Hull?Hull:group==Group::Ammo?Ammo:
-            group==Group::Weapons?Weapons:group==Group::Scrap?Scrap:group==Group::Radar?Radar:group==Group::Commands?Commands:0;
-        return Claimed(ExternalOwnership(),bit);
+            group==Group::Weapons?Weapons:group==Group::Scrap?Scrap:group==Group::Radar?Radar:group==Group::Commands?Commands:group==Group::Pilots?DashPilots:0;
+        return Claimed(ExternalOwnership() | g_dashOwner.load(std::memory_order_acquire),bit);
+    }
+    bool SetDashOwnership(uint32_t mask)
+    {
+        if (mask)
+        {
+            HookEngine::FrameThreadSitesScope frameSites;
+            if (!IsCompatibleGameVersion() || !Install() || !InstallMeters()) return false;
+        }
+        g_dashOwner.store(mask,std::memory_order_release);
+        return true;
+    }
+    bool ReadPlayerGauges(PlayerGauges& out)
+    {
+        if (!IsCompatibleGameVersion() || !BindRows() || !BindMeters()) return false;
+        return ReadGauges(out);
     }
     uint32_t SetExternalOwnership(uint32_t mask)
     {

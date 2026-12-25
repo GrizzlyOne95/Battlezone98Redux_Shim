@@ -46,6 +46,9 @@ namespace BZROpenShim
                 gameRoot / L".." / L".." / L"workshop" / L"content" / L"301650",
                 // OpenShim's own Enhanced shader payload.
                 gameRoot / L"openshim" / L"renderer" / L"enhanced",
+                // Its HUD and cockpit shaders (missing until 2026-12-25: an
+                // updated one kept running the old compile).
+                gameRoot / L"openshim" / L"ui",
             };
         }
 

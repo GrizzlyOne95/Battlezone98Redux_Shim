@@ -20,6 +20,12 @@ namespace BZROpenShim::ContextualHud
     uint32_t ExternalOwnership() noexcept;
     bool ExternallyOwned(Group group) noexcept;
     uint32_t SetExternalOwnership(uint32_t mask);
+    // The intro film cockpit shows these readouts itself. Kept apart from the
+    // EXU mask, which its client replaces and an unloaded exu.dll clears.
+    bool SetDashOwnership(uint32_t mask);
+    struct PlayerGauges { float hull = 0, maxHull = 0; uint32_t ammo = 0, maxAmmo = 0, scrap = 0, pilots = 0; };
+    // The local player's craft right now. Game thread.
+    bool ReadPlayerGauges(PlayerGauges& out);
 
     // Post-draw seam on the stock command panel. This file owns its render
     // slot (HudFadeCommandRenderSlot, 0x00877E68) for every feature: the

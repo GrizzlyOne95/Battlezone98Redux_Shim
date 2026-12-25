@@ -3,6 +3,7 @@
 // radar size bridge accessors, split out of bzr_hooks.cpp. Configured from
 // there; shared helpers come from bzr_hooks_internal.h.
 #include "bzr_hooks.h"
+#include "intro_cockpit.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -71,6 +72,7 @@ namespace BZROpenShim
         static uintptr_t g_RadarUiScaleXAddr = 0;
         static uintptr_t g_RadarUiScaleYAddr = 0;
         static uintptr_t g_RadarViewportHeightAddr = 0;
+        static uintptr_t g_RadarViewportWidthAddr = 0;
 
         static bool RadarLayoutAddressesBound()
         {
@@ -87,6 +89,7 @@ namespace BZROpenShim
                     { "RadarUiScaleX", &g_RadarUiScaleXAddr },
                     { "RadarUiScaleY", &g_RadarUiScaleYAddr },
                     { "HudViewportHeight", &g_RadarViewportHeightAddr },
+                    { "HudViewportWidth", &g_RadarViewportWidthAddr },
                 };
                 return HookEngine::BindEngineRows("Radar layout", rows);
             }();
@@ -193,11 +196,37 @@ namespace BZROpenShim
             }
         }
 
+        // While the intro film cockpit is up the radar plays on its dish: the
+        // projection moves there and the stock backdrop sprite off screen.
+        // The builder lays both out again every frame, so nothing is saved.
+        static void ApplyIntroCockpitRadar()
+        {
+            if (!IntroCockpit::Showing())
+                return;
+            __try
+            {
+                int x = 0, y = 0, radius = 0;
+                if (!IntroCockpit::PlaceRadar(x, y, radius,
+                        *reinterpret_cast<const int*>(g_RadarViewportWidthAddr),
+                        *reinterpret_cast<const int*>(g_RadarViewportHeightAddr)))
+                    return;
+                *reinterpret_cast<int*>(g_RadarProjRadiusAddr) = radius;
+                *reinterpret_cast<int*>(g_RadarProjCentreXAddr) = x;
+                *reinterpret_cast<int*>(g_RadarProjCentreYAddr) = y;
+                *reinterpret_cast<int*>(g_RadarBackdropXAddr) = -100000;
+                *reinterpret_cast<int*>(g_RadarBackdropYAddr) = -100000;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
         static void __cdecl RadarRefreshLayoutHook(int screenHeight)
         {
             if (g_BzrFn_RadarRefreshLayoutOriginal)
                 g_BzrFn_RadarRefreshLayoutOriginal(screenHeight);
             ApplyRadarScaleGeometry(screenHeight);
+            ApplyIntroCockpitRadar();
         }
 
         void InstallRadarLayoutHookIfPossible()

@@ -215,6 +215,14 @@ $uiFiles = @(
     'osh_bd_win.png',
     'osh_bd_fail.png',
     'osh_ch_fail.png',
+    'osh_film_dash.mesh',
+    'osh_film_dash.material',
+    'osh_film_dash.program',
+    'osh_film_dash.hlsl',
+    'osh_film_dash_d.dds',
+    'osh_film_dash_e.dds',
+    'osh_film_dash_n.dds',
+    'osh_film_glyphs.dds',
     'odyssey.ogv'
 )
 New-Item -ItemType Directory -Force -Path $uiTargetDir | Out-Null

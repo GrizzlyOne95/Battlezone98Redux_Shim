@@ -5,6 +5,7 @@
 #include "contextual_hud.h"
 #include "hud_palette.h"
 #include "hud_visibility.h"
+#include "intro_cockpit.h"
 #include "photo_mode.h"
 #include "service_pod_wait.h"
 #include "team_regen.h"
@@ -2222,6 +2223,8 @@ namespace BZROpenShim
         TickProducerRallyMeshes();
         // RTS markers (order pings, artillery range), same thread and point.
         TickRtsMarkers(dt);
+        // The intro film cockpit (Ctrl+\), same thread and point.
+        IntroCockpit::Tick(dt);
     }
 
 }

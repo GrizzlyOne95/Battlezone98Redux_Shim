@@ -7,6 +7,7 @@
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
+#include "intro_cockpit.h"
 #include "patcher.h"
 #include "shim_log.h"
 #include "hud_color_policy.h"
@@ -828,6 +829,7 @@ namespace BZROpenShim
             void* buffer, void* material, int spriteId,
             int x, int y, int w, int h, int a, int b)
         {
+            if (IntroCockpit::Showing()) return;
             const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Scrap);
             __try
             {
@@ -841,6 +843,7 @@ namespace BZROpenShim
             void* buffer, void* material, int spriteId,
             int x, int y, int w, int h, int a, int b)
         {
+            if (IntroCockpit::Showing()) return;
             const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Pilots);
             __try
             {
