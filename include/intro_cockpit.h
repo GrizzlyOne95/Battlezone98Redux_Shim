@@ -25,6 +25,10 @@ namespace BZROpenShim::IntroCockpit
     // Game thread, once per simulation step.
     void Tick(float dt);
 
+    // Game thread: takes the dash down until the next Tick, for a view that
+    // opens while the simulation is paused (Photo Mode).
+    void Suspend();
+
     // Moves the radar projection onto the dish, after the stock layout
     // builder ran. False (nothing written) while the dash is not up.
     bool PlaceRadar(int& centreX, int& centreY, int& radius, int width, int height) noexcept;

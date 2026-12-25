@@ -872,14 +872,15 @@ namespace BZROpenShim::ContextualHud
             group==Group::Weapons?Weapons:group==Group::Scrap?Scrap:group==Group::Radar?Radar:group==Group::Commands?Commands:group==Group::Pilots?DashPilots:0;
         return Claimed(ExternalOwnership() | g_dashOwner.load(std::memory_order_acquire),bit);
     }
-    void SetDashOwnership(uint32_t mask)
+    bool SetDashOwnership(uint32_t mask)
     {
         if (mask)
         {
             HookEngine::FrameThreadSitesScope frameSites;
-            if (!IsCompatibleGameVersion() || !Install() || !InstallMeters()) return;
+            if (!IsCompatibleGameVersion() || !Install() || !InstallMeters()) return false;
         }
         g_dashOwner.store(mask,std::memory_order_release);
+        return true;
     }
     bool ReadPlayerGauges(PlayerGauges& out)
     {

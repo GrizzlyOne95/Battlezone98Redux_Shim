@@ -44,6 +44,7 @@
 #include "hook_engine.h"
 #include "hud_visibility.h"
 #include "iat_patch.h"
+#include "intro_cockpit.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -490,6 +491,7 @@ namespace BZROpenShim::PhotoMode
             SafeWrite(g_addr.viewModeKind, kViewModeFreeEye);
             SafeWrite(g_addr.viewFirstPersonFlag, 0);
             SafeWrite(g_addr.viewShowCockpitFlag, 0);
+            IntroCockpit::Suspend();
             SafeWrite(g_addr.hudDisplayInterfaceFlag, g_cam.hudVisible ? 1 : 0);
 
             g_mouseDx = 0.0f;

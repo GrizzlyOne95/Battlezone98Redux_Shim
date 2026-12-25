@@ -85,6 +85,7 @@ namespace BZROpenShim::IntroCockpit
             FnSetBool subSetVisible = nullptr;
             FnGetU8 getQueue = nullptr;
             FnSetU8 setQueue = nullptr;
+            void(__thiscall* setFlags)(void*, uint32_t) = nullptr;
             FnSetBool setCastShadows = nullptr;
             FnQuaternion orientation = nullptr;
             Hooks::FnOgreGetResourceGroupManager groups = nullptr;
@@ -144,6 +145,7 @@ namespace BZROpenShim::IntroCockpit
             o.subSetVisible = ResolveOgreProc<FnSetBool>("?setVisible@SubEntity@Ogre@@UAEX_N@Z");
             o.getQueue = ResolveOgreProc<FnGetU8>("?getRenderQueueGroup@MovableObject@Ogre@@UBEEXZ");
             o.setQueue = ResolveOgreProc<FnSetU8>("?setRenderQueueGroup@Entity@Ogre@@UAEXE@Z");
+            o.setFlags = ResolveOgreProc<void(__thiscall*)(void*, uint32_t)>("?setVisibilityFlags@MovableObject@Ogre@@UAEXI@Z");
             o.setCastShadows = ResolveOgreProc<FnSetBool>("?setCastShadows@MovableObject@Ogre@@QAEX_N@Z");
             o.orientation = ResolveOgreProc<FnQuaternion>("?_getDerivedOrientation@Node@Ogre@@UBEABVQuaternion@2@XZ");
             o.groups = ResolveOgreProc<Hooks::FnOgreGetResourceGroupManager>("?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
@@ -166,7 +168,7 @@ namespace BZROpenShim::IntroCockpit
             const HookEngine::EngineRow rows[] = { {"CurrentViewMode", &g_viewModeAddr} };
             const bool ok = o.attachedCount && o.attachedAt && o.entityTables[0] && o.entityTables[1] && o.entityTables[2] &&
                 o.subCount && o.subAt && o.subVisible && o.subSetVisible && o.getQueue && o.setQueue &&
-                o.setCastShadows && o.orientation && o.groups && o.groupExists && o.createGroup && o.addLocation &&
+                o.setFlags && o.setCastShadows && o.orientation && o.groups && o.groupExists && o.createGroup && o.addLocation &&
                 o.initGroup && o.materials && o.getMaterial && o.techniqueCount && o.techniqueAt && o.passCount &&
                 o.passAt && o.hasVertex && o.hasFragment && o.vertexParameters && o.fragmentParameters &&
                 o.findConstant && o.setVector4 && HookEngine::BindEngineRows("Intro film cockpit", rows);
@@ -354,11 +356,16 @@ namespace BZROpenShim::IntroCockpit
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
         }
 
+        // Main view (1, as the stock cockpit) and glow pass; not the target
+        // camera's inset, whose viewport shows mask 2 of the same scene.
+        constexpr uint32_t kMainViewFlags = 0x00010001u;
+
         bool PrepareEntity(void* entity, uint8_t queue) noexcept
         {
             __try
             {
                 g_api.setCastShadows(entity, false);
+                g_api.setFlags(entity, kMainViewFlags);
                 if (queue != kNoQueueGroup) g_api.setQueue(entity, queue);
                 return true;
             }
@@ -496,9 +503,12 @@ namespace BZROpenShim::IntroCockpit
 
         const float upright[4] = {1, 0, 0, 0}, unit[3] = {1, 1, 1};
         if (!Hooks::SetShimOwnedObjectTransform(g_node, g_entity, eye, upright, unit)) { StopShowing(); return; }
-        if (!g_showing.exchange(true, std::memory_order_acq_rel))
-            ContextualHud::SetDashOwnership(HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap | HudOwnership::DashPilots);
+        if (!g_showing.exchange(true, std::memory_order_acq_rel) &&
+            !ContextualHud::SetDashOwnership(HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap | HudOwnership::DashPilots))
+            LogShimA(LogLevel::Warn, kComponent, "The stock hull, ammo and scrap readouts could not be hidden; they overlap the dash");
     }
+
+    void Suspend() { StopShowing(); }
 
     bool PlaceRadar(int& centreX, int& centreY, int& radius, int width, int height) noexcept
     {
