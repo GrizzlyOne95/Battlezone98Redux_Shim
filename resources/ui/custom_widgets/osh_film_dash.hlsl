@@ -20,7 +20,7 @@ Texture2D<float> autoExposure : register(t29);         // its automatic exposure
 #endif
 static const float F = 508.10622;                       // film pixels: u right, v down, straight ahead = (445, 342.5)
 static const float3 BALL = float3(-0.5344552, -0.4237205, 0.93);
-struct V { float4 pos : POS; float2 uv : TEXCOORD0; float4 at : TEXCOORD1; };
+struct V { float4 pos : POS; float2 uv : TEXCOORD0; float4 at : TEXCOORD1; float3 n : TEXCOORD2; };
 
 float3 turn(float4 q, float3 p) { return p + 2 * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
 float2 film(float3 p) { return float2(445 - F * p.x / p.z, 342.5 - F * p.y / p.z); }
@@ -28,8 +28,8 @@ float2 film(float3 p) { return float2(445 - F * p.x / p.z, 342.5 - F * p.y / p.z
 V dash_vs(float4 position : POSITION, float3 normal : NORMAL, float2 uv0 : TEXCOORD0, float4 uv1 : TEXCOORD1,
           uniform float4x4 projMat, uniform float4 dashRoll)
 {
-    V o; float3 p = position.xyz;
-    if (abs(uv1.x - 2) < .5) p = BALL + turn(dashRoll, p - BALL);
+    V o; float3 p = position.xyz; o.n = normal;
+    if (abs(uv1.x - 1.5) < 1) { p = BALL + turn(dashRoll, p - BALL); o.n = turn(dashRoll, normal); }
     o.at = float4(p, uv1.x); o.uv = uv0;
     o.pos = mul(projMat, float4(-p.x, p.y, -p.z, 1));
     o.pos.xy *= 1.6003345 / abs(projMat[1][1]);
@@ -76,18 +76,35 @@ float textLine(GLYPHS float2 q, float3 at, float value)      // a label at u = a
     return a;
 }
 
-float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), uniform float4 dashState, uniform float4 dashRoll, uniform float4 dashLight,
-               uniform float4 ambient, uniform float4 sun, uniform float glow) : OUT
+// The sun on the baked relief: rgb = its glint, w = how much more or less than on the smooth form it falls. Nothing on a
+// flat place in a flat light, so the film's picture stays as it is.
+float4 relief(float4 sheet, float3 at, float3 n, float2 uv, float3 l)
+{
+    float3 px = ddx(at), py = ddy(at); float2 tx = ddx(uv), ty = ddy(uv); n = normalize(n);
+    float det = tx.x * ty.y - tx.y * ty.x; det = det < 0 ? -1 : 1;
+    float3 t = det * (px * ty.y - py * tx.y), b = det * (py * tx.x - px * ty.x); t -= n * dot(n, t); b -= n * dot(n, b);
+    float2 s = sheet.ag * 2 - 1; float up = sqrt(saturate(1 - dot(s, s)));
+    float3 m = normalize(t / max(length(t), 1e-9) * s.x + b / max(length(b), 1e-9) * s.y + n * up), h = normalize(l - normalize(at));
+    float gloss = sheet.r, wide = lerp(10, 90, gloss);
+    return float4((gloss * (.25 + 2.2 * gloss) * pow(saturate(dot(m, h)), wide) * step(0, dot(n, l))).xxx, saturate(dot(m, l)) - saturate(dot(n, l)));
+}
+
+float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), TEX(bumps, 3), uniform float4 dashState, uniform float4 dashRoll, uniform float4 dashLight,
+               uniform float4 ambient, uniform float4 sun, uniform float4 sunDir, uniform float glow) : OUT
 {
     float part = i.at.w; float2 q = film(i.at.xyz);
     float3 lum = float3(.299, .587, .114);
     float day = saturate(dot(ambient.rgb, lum) + .6 * dot(sun.rgb, lum));      // the light outside
-    float3 c = toLinear(T(atlas, i.uv).rgb); float self = T(shine, i.uv).r;
+    float3 c = toLinear(T(atlas, i.uv).rgb); float self = T(shine, i.uv).r; float4 sheet = T(bumps, i.uv);
+    float3 l = float3(sunDir.x, -sunDir.y, sunDir.z); l = dot(l, l) > .01 ? normalize(l) : float3(0, 1, 0);      // towards the sun, in the dash's own axes
+    float4 rel = relief(sheet, i.at.xyz, i.n, i.uv, l);
     float3 lit = 0;
     if (part < 2.5)
     {
         float k = part > .5 && part < 1.5 ? lerp(.12, 1, day) : lerp(.4, 1, day);
         float3 body = c * lerp(k * dashLight.x, 1, self); lit = c * self;
+        float3 sunlight = saturate(sun.rgb) * (1 - self);
+        body *= 1 + .55 * rel.w * sunlight; body += rel.rgb * sunlight * (c * 2.2 + .03);
         if (part > .5 && part < 1.5)
         {      // the lamp's light on the ball around it: strongest up and to its left, as in the film
             float3 r = BALL + turn(float4(-dashRoll.xyz, dashRoll.w), i.at.xyz - BALL); float2 d = film(r) - float2(778.4, 611.3); d.y = -d.y;

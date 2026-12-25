@@ -35,6 +35,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -66,6 +73,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -105,6 +119,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -136,6 +157,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -175,6 +203,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -206,6 +241,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -245,6 +287,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -276,6 +325,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -315,6 +371,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -346,6 +409,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -385,6 +455,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -416,6 +493,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -452,6 +536,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -491,6 +582,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -522,6 +620,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -561,6 +666,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -592,6 +704,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -631,6 +750,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -662,6 +788,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -701,6 +834,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -732,6 +872,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -771,6 +918,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -802,6 +956,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -841,6 +1002,13 @@ material osh_film_dash
 				filtering anisotropic
 				max_anisotropy 8
 			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
 		}
 	}
 	technique
@@ -872,6 +1040,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8
@@ -908,6 +1083,13 @@ material osh_film_dash
 			texture_unit
 			{
 				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_n.dds
 				tex_address_mode clamp
 				filtering anisotropic
 				max_anisotropy 8

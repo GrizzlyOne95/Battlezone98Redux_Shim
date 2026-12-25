@@ -35,6 +35,11 @@ sets how a session starts. Visual only, so it also works in multiplayer.
   behind; the mesh has x left and z ahead.
 - Art: `resources/ui/custom_widgets/osh_film_*`, installed to `openshim\ui`, and parsed in its own
   resource group at first use. If a file is missing the stock cockpit stays and the log says which.
+- `osh_film_dash_d` holds the film's own colours and light on the modelled relief, `_e` what lights itself, `_n` the baked
+  normals and gloss (DXT5: alpha = slope right, green = slope down, red = gloss). The shader uses `_n` only for what the
+  mission's sun changes: its glint, and the shading of the relief against the smooth form.
+- The dash is drawn for the main view only (`kMainViewFlags`), so the target camera's inset does not show it, and Photo
+  Mode puts it away.
 
 ## Limits
 

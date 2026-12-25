@@ -215,7 +215,7 @@ namespace BZROpenShim::IntroCockpit
                 const std::filesystem::path dir = std::filesystem::path(path).parent_path() / "openshim" / "ui";
                 std::error_code ec;
                 for (const char* file : {kMesh, "osh_film_dash.material", "osh_film_dash.program", "osh_film_dash.hlsl",
-                                         "osh_film_dash_d.dds", "osh_film_dash_e.dds", "osh_film_glyphs.dds"})
+                                         "osh_film_dash_d.dds", "osh_film_dash_e.dds", "osh_film_dash_n.dds", "osh_film_glyphs.dds"})
                     if (!std::filesystem::exists(dir / file, ec))
                     {
                         LogShimA(LogLevel::Warn, kComponent, "Unavailable: openshim\\ui\\%s is missing", file);

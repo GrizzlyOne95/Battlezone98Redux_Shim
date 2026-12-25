@@ -221,6 +221,7 @@ $uiFiles = @(
     'osh_film_dash.hlsl',
     'osh_film_dash_d.dds',
     'osh_film_dash_e.dds',
+    'osh_film_dash_n.dds',
     'osh_film_glyphs.dds',
     'odyssey.ogv'
 )
