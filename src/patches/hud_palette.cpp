@@ -55,7 +55,10 @@ namespace BZROpenShim::HudPalette
 
         void __cdecl GridDraw(void* viewport, void* grid)
         {
-            const auto color = ContextualHud::ExternallyOwned(ContextualHud::Group::Radar) ? std::optional<uint32_t>{} : Read()[Role::RadarGrid];
+            // The film's mesh is a fine pale grey, whatever colour the player gave the stock radar.
+            constexpr uint32_t kFilmMesh = 180u << 16 | 190u << 8 | 186u;
+            auto color = ContextualHud::ExternallyOwned(ContextualHud::Group::Radar) ? std::optional<uint32_t>{} : Read()[Role::RadarGrid];
+            if (ContextualHud::RadarOnDash()) color = kFilmMesh;
             uint32_t* slot = nullptr;
             uint32_t saved = 0;
             bool changed = false;

@@ -124,6 +124,13 @@ namespace BZROpenShim::IntroCockpit
         uint8_t g_queue = kNoQueueGroup;
         Policy::HiddenParts g_hidden;
         Policy::Ball g_ball;
+        Policy::Static g_static;
+        std::atomic<bool> g_radarOut{false};    // the static covers the stock radar
+        bool g_cleanView = false, g_hullLow = false, g_ammoLow = false;
+        float g_heading = 0;
+        uint32_t g_owned = 0;
+        Policy::WeaponList g_weaponList;
+        std::atomic<int> g_viewWidth{0}, g_viewHeight{0};
         float g_lastTurn[4]{};
         float g_lastEye[3]{};
         const void* g_lastNode = nullptr;
@@ -396,9 +403,9 @@ namespace BZROpenShim::IntroCockpit
         }
 
         // Every scheme's technique carries its own copy of the parameters.
-        void WriteUniforms(const float state[4], const float roll[4])
+        void WriteUniforms(const float state[4], const float roll[4], const float view[4])
         {
-            static const std::string kState = "dashState", kRoll = "dashRoll";
+            static const std::string kState = "dashState", kRoll = "dashRoll", kView = "dashView";
             try
             {
                 Held material;
@@ -415,10 +422,18 @@ namespace BZROpenShim::IntroCockpit
                     g_api.fragmentParameters(pass, &fragment.ptr);
                     SetConstant(vertex.ptr.rep, kRoll, roll);
                     SetConstant(fragment.ptr.rep, kRoll, roll);
+                    SetConstant(vertex.ptr.rep, kView, view);
+                    SetConstant(fragment.ptr.rep, kView, view);
                     SetConstant(fragment.ptr.rep, kState, state);
                 }
             }
             catch (...) {}
+        }
+
+        void ClearRadarStatic()
+        {
+            g_static = {};
+            g_radarOut.store(false, std::memory_order_release);
         }
 
         void StopShowing()
@@ -427,11 +442,13 @@ namespace BZROpenShim::IntroCockpit
             RestoreStockCockpit();
             if (g_showing.exchange(false, std::memory_order_acq_rel)) ContextualHud::SetDashOwnership(0);
             g_lastNode = nullptr;
+            ClearRadarStatic();
         }
     }
 
-    void Configure(bool startOn) noexcept
+    void Configure(bool startOn, bool cleanView) noexcept
     {
+        g_cleanView = cleanView;
         if (g_startOn == static_cast<int>(startOn)) return;
         g_startOn = startOn;
         g_on = startOn;
@@ -478,6 +495,9 @@ namespace BZROpenShim::IntroCockpit
             Policy::Motion m;
             const float up[3] = {0, 1, 0};
             float seen[3]{};
+            const float north[3] = {0, 0, -1};
+            Policy::IntoCraft(turn, north, seen);
+            g_heading = Policy::Heading(seen[0], -seen[2]);
             Policy::IntoCraft(turn, up, seen);
             // The craft's node has x right and z behind, the dash x left and z ahead.
             m.upLeft = -seen[0]; m.upAhead = -seen[2];
@@ -499,13 +519,22 @@ namespace BZROpenShim::IntroCockpit
             static_cast<float>(gauges.scrap), static_cast<float>(gauges.pilots) };
         float roll[4]{};
         Policy::BallQuaternion(g_ball, roll);
-        WriteUniforms(state, roll);
+        Policy::StepStatic(g_static, craft, state[0], dt);
+        const float broken = Policy::StaticLevel(g_static);
+        g_radarOut.store(broken >= 1.0f, std::memory_order_release);
+        g_hullLow = Policy::Warn(g_hullLow, gauges.hull, gauges.maxHull, Policy::kLowHull);
+        g_ammoLow = Policy::Warn(g_ammoLow, static_cast<float>(gauges.ammo), static_cast<float>(gauges.maxAmmo), Policy::kLowAmmo);
+        const float view[4] = { g_heading, broken, g_hullLow ? 1.0f : 0.0f, g_ammoLow ? 1.0f : 0.0f };
+        WriteUniforms(state, roll, view);
 
         const float upright[4] = {1, 0, 0, 0}, unit[3] = {1, 1, 1};
         if (!Hooks::SetShimOwnedObjectTransform(g_node, g_entity, eye, upright, unit)) { StopShowing(); return; }
-        if (!g_showing.exchange(true, std::memory_order_acq_rel) &&
-            !ContextualHud::SetDashOwnership(HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap | HudOwnership::DashPilots))
+        const uint32_t owned = HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap | HudOwnership::DashPilots |
+            HudOwnership::DashRadar | (g_cleanView ? HudOwnership::Weapons : 0);
+        const bool first = !g_showing.exchange(true, std::memory_order_acq_rel);
+        if ((first || owned != g_owned) && !ContextualHud::SetDashOwnership(owned))
             LogShimA(LogLevel::Warn, kComponent, "The stock hull, ammo and scrap readouts could not be hidden; they overlap the dash");
+        g_owned = owned;
     }
 
     void Suspend() { StopShowing(); }
@@ -516,7 +545,20 @@ namespace BZROpenShim::IntroCockpit
         const Policy::RadarPlace place = Policy::DishOnScreen(width, height);
         if (place.radius <= 0) return false;
         centreX = place.x; centreY = place.y; radius = place.radius;
+        g_viewWidth.store(width, std::memory_order_relaxed);
+        g_viewHeight.store(height, std::memory_order_relaxed);
+        // Static: the stock radar runs on (its sounds and refresh), out of sight.
+        if (g_radarOut.load(std::memory_order_acquire)) centreX = centreY = -100000;
         return true;
+    }
+
+    void BeginWeaponList() noexcept { Policy::NextListFrame(g_weaponList); }
+
+    void PlaceWeaponRow(int& x, int& y) noexcept
+    {
+        const int height = g_viewHeight.load(std::memory_order_relaxed);
+        const Policy::ListPlace place = Policy::ListOnScreen(g_viewWidth.load(std::memory_order_relaxed), height);
+        Policy::PlaceRow(g_weaponList, Showing() && height > 0 ? &place : nullptr, x, y);
     }
 
     void SceneEnding(void* sceneManager, bool destroy)
@@ -528,6 +570,7 @@ namespace BZROpenShim::IntroCockpit
         g_hidden.Clear();
         g_lastNode = nullptr;
         g_ball = {};
+        ClearRadarStatic();
         if (g_showing.exchange(false, std::memory_order_acq_rel)) ContextualHud::SetDashOwnership(0);
     }
 }

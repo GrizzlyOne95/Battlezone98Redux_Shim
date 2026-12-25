@@ -5541,6 +5541,18 @@
       "identity": "Only cockpit-radar diamond marker CALL, caller cleanup 0x18. Forward all six slots; scale packed alpha once for the direct geometry path. Released GOG 2.2.301 SHA256 8D71F56C...3377413, Ghidra/xrefs/Capstone semantics and native ReadProcessMemory PID 5780 on 2026-10-19 matched the complete expected window."
     },
     {
+      "name": "HudRadarVehicleRect",
+      "address": "0x0068AFB0",
+      "expected": "55 8B EC 8B 45 0C 3B 45 14 7F 08 8B 4D 10 3B 4D 18 7E 02 EB 52",
+      "identity": "Native filled rectangle, viewport/x1/y1/x2/y2/color plus mode slot, cdecl; returns at once when x1 > x2 or y1 > y2. Bytes read from the released GOG 2.2.301 exe, SHA256 8D71F56C...3377413; Ghidra decompile of the radar caller 0x00493EC0."
+    },
+    {
+      "name": "HudRadarVehicleRectCall",
+      "address": "0x004962E3",
+      "expected": "E8 C8 4C 1F 00 83 C4 1C 0F B6 95 94 FE FF FF 85 D2 75 0B",
+      "identity": "Cockpit-radar square for contacts of every class but structures, signs, scrap, powerups and people (corners centre +/- 2*scale); caller cleanup 0x1C. Bytes read from the released GOG 2.2.301 exe, SHA256 8D71F56C...3377413; Ghidra decompile of 0x00493EC0."
+    },
+    {
       "name": "HudFadeRadarRenderSlot",
       "address": "0x008770C4",
       "kind": "data",

@@ -7,6 +7,7 @@ int main()
 {
     Settings settings;
     Check(!settings.Active(), "all shipped groups are disabled");
+    Check(DotCorner(4,4)==1 && DotCorner(8,8)==2 && DotCorner(2,2)==0 && DotCorner(-1,4)==0, "a small square loses its corners, a tiny one stays whole");
     GroupSettings fade{true,25,2500,500};
     Activity activity;
     Check(activity.Opacity(fade,9000)==1, "missing observation fails fully visible");

@@ -1,6 +1,7 @@
 #include "../include/intro_cockpit_policy.h"
 #include "../include/hud_visibility_policy.h"
 
+#include <cstdlib>
 #include <cstdio>
 #include "test_check.h"
 
@@ -16,6 +17,31 @@ namespace
         const auto wide = DishOnScreen(2560, 1080);
         Check(wide.x - 1280 == hd.x - 960 && wide.y == hd.y && wide.radius == hd.radius, "dish keeps its distance from the centre");
         Check(DishOnScreen(0, 1080).radius == 0 && DishOnScreen(1920, -1).radius == 0, "no picture, no dish");
+    }
+
+    void TestWeaponList()
+    {
+        const auto place = ListOnScreen(1600, 900);
+        Check(std::abs(place.left - 1134) <= 1 && std::abs(place.middle - 694) <= 1, "list place at 900p");
+        WeaponList list;
+        const auto draw = [&](const ListPlace* to, int rows) {
+            int firstX = 0, firstY = 0, lastY = 0;
+            NextListFrame(list);
+            for (int i = 0; i < rows; ++i)
+            {
+                int x = 1370, y = 767 + 24 * i;
+                PlaceRow(list, to, x, y);
+                if (!i) { firstX = x; firstY = y; }
+                lastY = y;
+            }
+            return firstX == place.left && (firstY + lastY) / 2 == place.middle;
+        };
+        Check(!draw(nullptr, 4), "without the dash the list stays put");
+        Check(draw(&place, 4), "placed from the first frame with the dash");
+        draw(&place, 1);
+        Check(draw(&place, 1), "a single weapon is centred too");
+        NextListFrame(list);
+        Check(draw(&place, 1), "an empty frame keeps the place");
     }
 
     void TestFraction()
@@ -92,6 +118,40 @@ namespace
         Check(y == 0 && p == 0, "zero time");
     }
 
+    void TestStatic()
+    {
+        int a = 0, b = 0;
+        Static s;
+        StepStatic(s, &a, 1.0f, 0.05f);
+        StepStatic(s, &a, 0.8f, 0.05f);
+        Check(StaticLevel(s) == 0.5f, "a heavy hit starts the static, mixed at first");
+        float seen = 0, clear = 0, longest = 0;
+        for (float t = 0; t < 1.7f; t += 0.01f) { StepStatic(s, &a, 0.8f, 0.01f); (StaticLevel(s) > 0 ? seen : clear) += 0.01f; longest = std::max(longest, s.time); }
+        Check(seen > 1.2f && seen < 1.45f && clear > 0.2f, "it breaks up and comes back as in the film");
+        StepStatic(s, &a, 0.4f, 0.05f);
+        Check(StaticLevel(s) == 0, "no new run during the rest");
+        for (int i = 0; i < 100; ++i) StepStatic(s, &a, 0.4f, 0.05f);
+        StepStatic(s, &a, 0.2f, 0.05f);
+        Check(StaticLevel(s) > 0, "the next heavy hit after the rest counts");
+        StepStatic(s, &b, 0.2f, 0.05f);
+        Check(StaticLevel(s) == 0, "another craft starts clear");
+        StepStatic(s, &a, 1.0f, 0.05f);
+        float hull = 1.0f; bool any = false;
+        for (int i = 0; i < 300; ++i) { hull -= 0.002f; StepStatic(s, &a, hull, 0.05f); any |= StaticLevel(s) > 0; }
+        Check(!any, "light fire never adds up");
+        StepStatic(s, &a, NAN, 0.05f);
+        Check(StaticLevel(s) == 0, "an unreadable hull is no hit");
+    }
+
+    void TestWarnings()
+    {
+        Check(Warn(false, 20, 100, kLowHull) && !Warn(false, 26, 100, kLowHull), "low warns");
+        Check(Warn(true, 26, 100, kLowHull) && !Warn(true, 31, 100, kLowHull), "and holds a little longer");
+        Check(!Warn(true, 0, 0, kLowAmmo), "no ammo gauge, no warning");
+        Check(std::fabs(Heading(0, 1)) < 1e-6f, "facing north");
+        Check(std::fabs(Heading(-1, 0) - 1.5707963f) < 1e-5f, "north on the left is facing east");
+    }
+
     void TestHiddenParts()
     {
         HiddenParts h;
@@ -122,7 +182,8 @@ namespace
 
 int main()
 {
-    TestDish(); TestFraction(); TestBall(); TestIntoCraft(); TestRates(); TestHiddenParts(); TestKey();
+    TestDish(); TestFraction();
+    TestWeaponList(); TestBall(); TestIntoCraft(); TestRates(); TestStatic(); TestWarnings(); TestHiddenParts(); TestKey();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::fprintf(stderr, "intro_cockpit_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());
