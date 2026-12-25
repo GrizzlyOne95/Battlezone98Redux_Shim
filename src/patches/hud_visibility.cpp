@@ -33,6 +33,7 @@
 #include "game_state.h"
 #include "hook_engine.h"
 #include "iat_patch.h"
+#include "intro_cockpit.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -62,6 +63,7 @@ namespace BZROpenShim::HudVisibility
 
         // Main (window/frame) thread only.
         Policy::KeyLatch g_latch;
+        Policy::KeyLatch g_cockpitLatch;
         Policy::StockSwitch g_stock;
         int g_bindState = 0; // 0 untried, 1 bound, -1 unavailable
         uint32_t g_flagAddr = 0;
@@ -160,22 +162,30 @@ namespace BZROpenShim::HudVisibility
             key.msg = msg;
             key.scanCode = (bits >> 16) & 0xFFu;
             key.extended = (bits & (1UL << 24)) != 0;
-            if (!Policy::IsChordKey(key))
+            const bool cockpit = Policy::IsChordKey(key, Policy::kScanBackslash);
+            if (!cockpit && !Policy::IsChordKey(key))
                 return false;
             key.autorepeat = (bits & (1UL << 30)) != 0;
             key.ctrl = GetKeyState(VK_CONTROL) < 0;
             key.shift = GetKeyState(VK_SHIFT) < 0;
             key.alt = GetKeyState(VK_MENU) < 0;
 
-            // The game-state reads only matter for a fresh Ctrl+= press.
+            // The game-state reads only matter for a fresh chord press.
             const bool freshChord = (msg == Policy::kWmKeyDown || msg == Policy::kWmSysKeyDown) &&
                                     !key.autorepeat && key.ctrl && !key.shift && !key.alt;
             const bool gateOpen = freshChord && g_bindState > 0 && Policy::GateOpen(ReadGate());
-            const Policy::KeyAction action = Policy::Decide(key, gateOpen, g_latch);
+            const Policy::KeyAction action = cockpit
+                ? Policy::Decide(key, gateOpen, g_cockpitLatch, Policy::kScanBackslash)
+                : Policy::Decide(key, gateOpen, g_latch);
             if (action == Policy::KeyAction::Pass)
                 return false;
             if (action == Policy::KeyAction::SwallowToggle)
-                g_toggleRequested.store(true, std::memory_order_release);
+            {
+                if (cockpit)
+                    IntroCockpit::RequestToggle();
+                else
+                    g_toggleRequested.store(true, std::memory_order_release);
+            }
             return true;
         }
 

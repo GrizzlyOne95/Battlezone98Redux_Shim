@@ -1,5 +1,5 @@
 <# Capture-LiveFrames.ps1: one headless GOG run with OPENSHIM_FRAME_CAPTURE PNGs.
-   Deploys -Dll (and with -RepoDir the repo's patches.json and osh_*.png UI art),
+   Deploys -Dll (and with -RepoDir the repo's patches.json, osh_l15_*.png and osh_film_* UI files),
    optionally replaces the map's Lua with -Fixture, sets openshim.ini keys
    (-IniSet "Key=v;Section/Key=v"; bare keys go under [Display]) and env vars
    (-EnvSet "A=1;B=2"), runs -Map from -MapDir, then restores every file.
@@ -24,7 +24,9 @@ param(
     [string]$Map = "alyard",
     [string]$MapDir = "addon\Legacy Instant Action",
     [string]$Fixture = "",
-    [string]$EnvSet = ""
+    [string]$EnvSet = "",
+    # "1600:220c;1800:27": once frame N is captured, press virtual key K (c = with Ctrl).
+    [string]$KeysAfter = ""
 )
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -94,6 +96,7 @@ $env:OPENSHIM_FRAME_CAPTURE_STEP_MS = $StepMs
 $env:OPENSHIM_FRAME_CAPTURE = $Frames
 $env:OPENSHIM_FRAME_CAPTURE_SIZE = "1600x900"
 . (Join-Path $here "BZRHarness.ps1")
+. (Join-Path $here "BZRWindowInput.ps1")
 $proc = $null
 $start = Get-Date
 try {
@@ -109,7 +112,8 @@ try {
     if ((Get-FileHash $gameDll).Hash -ne (Get-FileHash $Dll).Hash) { throw "DLL deploy mismatch" }
     if ($RepoDir) {
         Copy-Item (Join-Path $RepoDir "scripts\patches.json") (Join-Path $osDir "patches.json") -Force
-        foreach ($png in Get-ChildItem (Join-Path $RepoDir "resources\ui\custom_widgets") -Filter "osh_l15_*.png") {
+        foreach ($png in Get-ChildItem (Join-Path $RepoDir "resources\ui\custom_widgets") |
+            Where-Object { $_.Name -like "osh_l15_*.png" -or $_.Name -like "osh_film_*" }) {
             $dst = Join-Path $osDir "ui\$($png.Name)"
             if (-not (Test-Path $dst)) { $stagedPngs += $dst }
             Copy-Item $png.FullName $dst -Force
@@ -130,12 +134,21 @@ try {
     $proc = Start-BZRGameProcess -FilePath $exe -ArgumentList "$Map.bzn" -WorkingDirectory $GameRoot -PassThru
     Write-Host "[capture] $Label launched PID=$($proc.Id) renderer=$(if ($RendererDir) { $RendererDir } else { "installed" }) root=$GameRoot"
     $want = ($Frames -split ',').Count
+    $keys = [System.Collections.Generic.List[string]]@($KeysAfter -split ';' | Where-Object { $_ })
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 500
         $proc.Refresh(); if ($proc.HasExited) { Write-Warning "game exited early"; break }
         $pngs = @(Get-ChildItem $logDir -Filter "openshim_frame_*.png" -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -gt $start })
+        if ($keys.Count -and $keys[0] -match '^(\d+):(\d+)(c?)$') {
+            $after = [int]$Matches[1]; $vk = [int]$Matches[2]; $withCtrl = $Matches[3] -eq 'c'
+            if ($pngs | Where-Object { $_.BaseName -match '(\d+)$' -and [int]$Matches[1] -ge $after }) {
+                $keys.RemoveAt(0)
+                Send-BZRMissionKey -ProcessId $proc.Id -VirtualKey $vk -HoldMs 500 -Ctrl:$withCtrl
+                Write-Host "[capture] key $vk ctrl=$withCtrl sent after frame $after"
+            }
+        }
         if ($pngs.Count -ge $want) { Start-Sleep -Seconds 3; break }
     }
 }

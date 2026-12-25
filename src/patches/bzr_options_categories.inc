@@ -54,7 +54,7 @@ static const char* const kShimCategoryAudio[] = {
     "Music Track Start", "Music Refill",
     "Menu Narration", "Subtitles", "Subtitle Size", "Subtitle Background" };
 static const char* const kShimCategoryHud[] = {
-    "Radar Size", "Target Popup", "Kill Ticker", "Legacy 1.5 HUD", "Scrap Color", "Pilot Color", "Offline Messages",
+    "Radar Size", "Target Popup", "Kill Ticker", "Legacy 1.5 HUD", "1998 Intro Cockpit", "Scrap Color", "Pilot Color", "Offline Messages",
     "HUD Fading", "Menu Text Size", "Photo Mode",
     kShimRowReticle, kShimRowDamage, kShimRowPalette, kShimRowFading, kShimRowMenuTheme };
 static const char* const kShimCategoryControls[] = {

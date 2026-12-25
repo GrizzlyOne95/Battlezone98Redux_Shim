@@ -111,6 +111,7 @@ Bindings in the game files that are not on the card, or that differ from it.
 - Ctrl+V and Shift+Insert: `Docs/PRODUCER_RALLY_POINTS.md:304`, `:376`.
 - Ctrl+F5 and Ctrl+F9 quicksave: `Docs/PRODUCER_RALLY_POINTS.md:257` (stock behaviour, not in gamekey.map).
 - Ctrl+F11 and Shift+F11 free camera: stock, `src/patches/mp_block_freecam.cpp:4`, `src/patches/bzr_options_registry.inc:1015`.
+- Ctrl+\ 1998 intro film cockpit: `src/patches/hud_visibility.cpp`, `Docs/INTRO_COCKPIT.md`.
 - Shift+F8 offline Photo Mode: `src/patches/photo_mode.cpp`, `include/photo_mode_policy.h`.
 - Shift+C: no hotkey found. The only "FollowCamera" hits are `TerrainProxyFollowCamera` config keys (`src/patches/terrain_proxy.cpp:908`). Shift+C is free in both the game files and OpenShim, but see caveat.
 

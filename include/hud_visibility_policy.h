@@ -22,6 +22,7 @@ namespace BZROpenShim
         constexpr unsigned kWmSysKeyDown = 0x0104;
         constexpr unsigned kWmSysKeyUp = 0x0105;
         constexpr unsigned kScanEqual = 0x0D;
+        constexpr unsigned kScanBackslash = 0x2B; // Ctrl+\: the intro film cockpit
 
         constexpr const char* kChordText = "Ctrl+=";
 
@@ -68,16 +69,17 @@ namespace BZROpenShim
             return gate.worldTicking && gate.shellReadable && !gate.shellScreenUp && !gate.textEditorFocused;
         }
 
-        inline bool IsChordKey(const KeyMessage& key)
+        inline bool IsChordKey(const KeyMessage& key, unsigned scanCode = kScanEqual)
         {
-            return key.scanCode == kScanEqual && !key.extended;
+            return key.scanCode == scanCode && !key.extended;
         }
 
         // Same latch rules as QuickSaveKeyPolicy::Decide. `gateOpen` only
         // gates new presses; a press already swallowed is finished.
-        inline KeyAction Decide(const KeyMessage& key, bool gateOpen, KeyLatch& latch)
+        inline KeyAction Decide(const KeyMessage& key, bool gateOpen, KeyLatch& latch,
+                                unsigned scanCode = kScanEqual)
         {
-            if (!IsChordKey(key))
+            if (!IsChordKey(key, scanCode))
                 return KeyAction::Pass;
 
             const bool down = key.msg == kWmKeyDown || key.msg == kWmSysKeyDown;

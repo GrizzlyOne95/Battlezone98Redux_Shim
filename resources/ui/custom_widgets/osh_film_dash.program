@@ -1,0 +1,55 @@
+// The 1998 intro film's cockpit dash (intro_cockpit.cpp). Written by BZ_IntroCockpit/pack.py
+vertex_program osh_film_dash_vs_SM4 hlsl
+{
+	source osh_film_dash.hlsl
+	entry_point dash_vs
+	target vs_4_0
+	default_params
+	{
+		param_named_auto projMat projection_matrix
+		param_named dashRoll float4 0 0 0 1
+	}
+}
+fragment_program osh_film_dash_ps_SM4 hlsl
+{
+	source osh_film_dash.hlsl
+	entry_point dash_ps
+	target ps_4_0
+	default_params
+	{
+		param_named_auto ambient ambient_light_colour
+		param_named_auto sun light_diffuse_colour 0
+		param_named dashState float4 1 1 0 0
+		param_named dashRoll float4 0 0 0 1
+		param_named dashLight float4 1 0 0 0
+		param_named glow float 0
+	}
+}
+vertex_program osh_film_dash_vs_SM3 hlsl
+{
+	source osh_film_dash.hlsl
+	entry_point dash_vs
+	target vs_3_0
+	preprocessor_defines SM3=1
+	default_params
+	{
+		param_named_auto projMat projection_matrix
+		param_named dashRoll float4 0 0 0 1
+	}
+}
+fragment_program osh_film_dash_ps_SM3 hlsl
+{
+	source osh_film_dash.hlsl
+	entry_point dash_ps
+	target ps_3_0
+	preprocessor_defines SM3=1
+	default_params
+	{
+		param_named_auto ambient ambient_light_colour
+		param_named_auto sun light_diffuse_colour 0
+		param_named dashState float4 1 1 0 0
+		param_named dashRoll float4 0 0 0 1
+		param_named dashLight float4 1 0 0 0
+		param_named glow float 0
+	}
+}

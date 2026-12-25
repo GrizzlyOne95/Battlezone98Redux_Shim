@@ -1,0 +1,917 @@
+// The 1998 intro film's cockpit dash. Written by BZ_IntroCockpit/pack.py
+material osh_film_dash
+{
+	receive_shadows off
+	technique
+	{
+		scheme high-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme high
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme high-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme glow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM4
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM4
+			{
+				param_named glow float 1
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme high-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme high
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme high-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme medium-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme low-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest-pssm
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme lowest-noshadow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+	technique
+	{
+		scheme glow
+		pass
+		{
+			lighting off
+			vertex_program_ref osh_film_dash_vs_SM3
+			{
+			}
+			fragment_program_ref osh_film_dash_ps_SM3
+			{
+				param_named glow float 1
+			}
+			texture_unit
+			{
+				texture osh_film_dash_d.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_dash_e.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+			texture_unit
+			{
+				texture osh_film_glyphs.dds
+				tex_address_mode clamp
+				filtering anisotropic
+				max_anisotropy 8
+			}
+		}
+	}
+}

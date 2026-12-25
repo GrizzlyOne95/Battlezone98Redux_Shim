@@ -1,0 +1,97 @@
+// The cockpit of Battlezone's 1998 intro film (intro_cockpit.cpp). SM4 for DX11, SM3=1 for DX9.
+// The mesh is built around the pilot's eye (x left, y up, z ahead) and drawn straight in view space: its node only says
+// where to cull it, and the picture keeps the film's own field of view whatever the player's is.
+// uv0 = place in the atlas, uv1.x = part: 0 still, 1 ball, 2 rolls with the ball, 3 screen, 4 hull bar, 5 ammo bar.
+// dashState = hull 0..1, ammo 0..1, scrap, seconds. dashRoll = the ball's turn (quaternion).
+#ifdef SM3
+#define POS POSITION
+#define OUT COLOR
+#define TEX(n, r) uniform sampler2D n : register(s##r)
+#define T(n, q) tex2D(n, q)
+#define TL(n, q) tex2Dlod(n, float4(q, 0, 0))
+#else
+#define POS SV_POSITION
+#define OUT SV_TARGET
+#define TEX(n, r) uniform Texture2D n : register(t##r), uniform SamplerState n##Sampler : register(s##r)
+#define T(n, q) n.Sample(n##Sampler, q)
+#define TL(n, q) n.SampleLevel(n##Sampler, q, 0)
+Texture2D<float> crHdrLinearFlag : register(t30);      // set while OpenShim's HDR pipeline wants linear output
+#endif
+static const float F = 508.10622;                       // film pixels: u right, v down, straight ahead = (445, 342.5)
+static const float3 BALL = float3(-0.5344552, -0.4237205, 0.93);
+struct V { float4 pos : POS; float2 uv : TEXCOORD0; float4 at : TEXCOORD1; };
+
+float3 turn(float4 q, float3 p) { return p + 2 * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
+float2 film(float3 p) { return float2(445 - F * p.x / p.z, 342.5 - F * p.y / p.z); }
+
+V dash_vs(float4 position : POSITION, float3 normal : NORMAL, float2 uv0 : TEXCOORD0, float4 uv1 : TEXCOORD1,
+          uniform float4x4 projMat, uniform float4 dashRoll)
+{
+    V o; float3 p = position.xyz;
+    if (abs(uv1.x - 2) < .5) p = BALL + turn(dashRoll, p - BALL);
+    o.at = float4(p, uv1.x); o.uv = uv0;
+    o.pos = mul(projMat, float4(-p.x, p.y, -p.z, 1));
+    o.pos.xy *= 1.6003345 / abs(projMat[1][1]);
+    return o;
+}
+
+float3 toLinear(float3 c) { c = max(c, 0); return lerp(c / 12.92, pow((c + .055) / 1.055, 2.4), step(.04045, c)); }
+float3 toScreen(float3 c) { c = max(c, 0); return lerp(c * 12.92, 1.055 * pow(max(c, 1e-6), 1 / 2.4) - .055, step(.0031308, c)); }
+float3 ramp(float t, float3 a, float3 b, float3 c, float3 d, float3 e, float4 s)      // five colours, the middle three at s.xyz
+{
+    float3 r = lerp(a, b, saturate(t / s.x));
+    r = lerp(r, c, saturate((t - s.x) / (s.y - s.x))); r = lerp(r, d, saturate((t - s.y) / (s.z - s.y))); return lerp(r, e, saturate((t - s.z) / (1 - s.z)));
+}
+
+float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), uniform float4 dashState, uniform float4 dashRoll, uniform float4 dashLight,
+               uniform float4 ambient, uniform float4 sun, uniform float glow) : OUT
+{
+    float part = i.at.w; float2 q = film(i.at.xyz);
+    float3 lum = float3(.299, .587, .114);
+    float day = saturate(dot(ambient.rgb, lum) + .6 * dot(sun.rgb, lum));      // the light outside
+    float3 c = toLinear(T(atlas, i.uv).rgb); float self = T(shine, i.uv).r;
+    float3 lit = 0;
+    if (part < 2.5)
+    {
+        float k = part > .5 && part < 1.5 ? lerp(.12, 1, day) : lerp(.4, 1, day);
+        float3 body = c * lerp(k * dashLight.x, 1, self); lit = c * self;
+        if (part > .5 && part < 1.5)
+        {      // the lamp's light on the ball around it: strongest up and to its left, as in the film
+            float3 r = BALL + turn(float4(-dashRoll.xyz, dashRoll.w), i.at.xyz - BALL); float2 d = film(r) - float2(778.4, 611.3); d.y = -d.y;
+            float2 e = float2(.7880108 * d.x + .6156615 * d.y, -.6156615 * d.x + .7880108 * d.y); float away = (length(e / float2(50.3, 39.3)) - 1) * 45;
+            float side = pow(saturate(.5 + .5 * dot(normalize(d + 1e-4), float2(-.6691306, .7431448))), 5);
+            float3 h = float3(.42, 1, 1.02) * (.16 + .4 * side) * exp(-max(away, 0) / lerp(6, 18, side)) * step(r.z, BALL.z + .06);
+            body += h; lit += h;
+        }
+        c = body;
+    }
+    else if (part < 3.5)
+    {
+        float d = length(q - float2(480, 549)) / 112;
+        c = toLinear(ramp(d, float3(.70, .165, .376), float3(.478, .11, .29), float3(.196, .055, .173), float3(.055, .02, .086), float3(.024, .008, .055), float4(.25, .5, .75, 0)));
+        float a = 0; float2 t = (q - float2(398.5, 571)) / float2(46, 13);      // "Scrap:"
+        if (all(t > 0) && all(t < 1)) a = TL(glyphs, float2(t.x * .359375, t.y)).r;
+        float n = floor(clamp(dashState.z, 0, 9999) + .5), m = n > 999.5 ? 4 : n > 99.5 ? 3 : n > 9.5 ? 2 : 1;
+        t = (q - float2(416 - 4.2 * m, 583.5)) / float2(8.4, 13);
+        if (all(t > 0) && t.x < m && t.y < 1)
+        {
+            float place = m - 1 - floor(t.x), digit = fmod(floor(n / pow(10, place) + .001), 10);
+            a = max(a, TL(glyphs, float2((184 + (digit + frac(t.x)) * 30) / 512, t.y)).r);
+        }
+        c = lerp(c, float3(.62, .56, .95), a); lit = c;
+    }
+    else
+    {
+        float cold = part > 4.5; float2 h = cold ? float2(547, 625) : float2(546, 626); float t = (q.y - h.x) / (h.y - h.x);
+        float3 hot = ramp(t, float3(.157, .882, .588), float3(.078, 1, .275), float3(.8, .98, .25), float3(.98, .6, .15), float3(.843, .059, .031), float4(.18, .45, .7, 0));
+        float3 ice = ramp(t, float3(.373, .667, .882), float3(.588, .882, .98), float3(.667, 1, .992), float3(.7, .99, 1), float3(.725, .98, 1), float4(.2, .45, .7, 0));
+        float full = saturate(cold ? dashState.y : dashState.x), on = smoothstep(-.008, .008, t - (1 - full));
+        c = toLinear(cold ? ice : hot) * lerp(.035, 1, on); lit = c * on;
+    }
+    if (glow > .5) return float4(toScreen(lit * .5), 1);
+    c = toScreen(c);
+#ifndef SM3
+    float flag = crHdrLinearFlag.Load(int3(0, 0, 0)); if (abs(flag - 8193.5) < .01 || abs(flag - 8195.5) < .01) c = toLinear(c);
+#endif
+    return float4(c, 1);
+}
