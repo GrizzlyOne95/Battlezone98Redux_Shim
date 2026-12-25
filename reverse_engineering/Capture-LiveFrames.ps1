@@ -26,6 +26,7 @@ param(
     [string]$Fixture = "",
     [string]$EnvSet = "",
     # "1600:220c;1800:27": once frame N is captured, press virtual key K (c = with Ctrl, s = with Shift).
+    # "700:1422x32": click there in the game window instead.
     [string]$KeysAfter = "",
     # More game arguments, e.g. "/renderer:dx9".
     [string]$GameArgs = ""
@@ -149,6 +150,14 @@ try {
                 $keys.RemoveAt(0)
                 Send-BZRMissionKey -ProcessId $proc.Id -VirtualKey $vk -HoldMs 500 -Ctrl:$withCtrl -Shift:$withShift
                 Write-Host "[capture] key $vk ctrl=$withCtrl shift=$withShift sent after frame $after"
+            }
+        }
+        if ($keys.Count -and $keys[0] -match '^(\d+):(\d+)x(\d+)$') {
+            $after = [int]$Matches[1]; $x = [int]$Matches[2]; $y = [int]$Matches[3]
+            if ($pngs | Where-Object { $_.BaseName -match '(\d+)$' -and [int]$Matches[1] -ge $after }) {
+                $keys.RemoveAt(0)
+                Send-BZRClientClick $proc.Id $x $y
+                Write-Host "[capture] click $x,$y sent after frame $after"
             }
         }
         if ($pngs.Count -ge $want) { Start-Sleep -Seconds 3; break }
