@@ -23,6 +23,7 @@
 #include "hud_palette.h"
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
+#include "intro_cockpit.h"
 #include "ogre_runtime.h"
 #include "patcher.h"
 #include "shell_screens.h"
@@ -516,7 +517,8 @@ namespace BZROpenShim
                     return;
 
                 // Plates one step behind everything else; they follow the
-                // weapon list's fade.
+                // weapon list's fade. They would cover the film dash's ball.
+                if (!IntroCockpit::Showing())
                 {
                     GroupScope scope(Group::Weapons);
                     *spriteZ = savedZ + kPlateDepthStep;
@@ -649,6 +651,8 @@ namespace BZROpenShim
                     reinterpret_cast<FnRender>(a.radarBackdrop)(self);
                     return;
                 }
+                if (IntroCockpit::Showing())
+                    return; // the film dash has its own dish
                 float* const spriteZ = reinterpret_cast<float*>(a.spriteZ);
                 const float savedZ = *spriteZ;
                 DrawRadarBackdropGuarded(spriteZ, savedZ);

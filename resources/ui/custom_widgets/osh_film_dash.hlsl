@@ -2,7 +2,7 @@
 // The mesh is built around the pilot's eye (x left, y up, z ahead) and drawn straight in view space: its node only says
 // where to cull it, and the picture keeps the film's own field of view whatever the player's is.
 // uv0 = place in the atlas, uv1.x = part: 0 still, 1 ball, 2 rolls with the ball, 3 screen, 4 hull bar, 5 ammo bar.
-// dashState = hull 0..1, ammo 0..1, scrap, seconds. dashRoll = the ball's turn (quaternion).
+// dashState = hull 0..1, ammo 0..1, scrap, pilots. dashRoll = the ball's turn (quaternion).
 #ifdef SM3
 #define POS POSITION
 #define OUT COLOR
@@ -15,7 +15,8 @@
 #define TEX(n, r) uniform Texture2D n : register(t##r), uniform SamplerState n##Sampler : register(s##r)
 #define T(n, q) n.Sample(n##Sampler, q)
 #define TL(n, q) n.SampleLevel(n##Sampler, q, 0)
-Texture2D<float> crHdrLinearFlag : register(t30);      // set while OpenShim's HDR pipeline wants linear output
+Texture2D<float> crHdrLinearFlag : register(t30);      // set while OpenShim's HDR pipeline wants linear output; texel 2 = its fixed exposure
+Texture2D<float> autoExposure : register(t29);         // its automatic exposure, 0 while there is none
 #endif
 static const float F = 508.10622;                       // film pixels: u right, v down, straight ahead = (445, 342.5)
 static const float3 BALL = float3(-0.5344552, -0.4237205, 0.93);
@@ -37,10 +38,42 @@ V dash_vs(float4 position : POSITION, float3 normal : NORMAL, float2 uv0 : TEXCO
 
 float3 toLinear(float3 c) { c = max(c, 0); return lerp(c / 12.92, pow((c + .055) / 1.055, 2.4), step(.04045, c)); }
 float3 toScreen(float3 c) { c = max(c, 0); return lerp(c * 12.92, 1.055 * pow(max(c, 1e-6), 1 / 2.4) - .055, step(.0031308, c)); }
+// The HDR pipeline's tone curve (AcesFilmic with its shadow toe, dx11_hdr_pipeline.cpp) run backwards, so the picture
+// keeps the film's colours. Its InverseAcesWithToe blends the two inverses; three Newton steps make that exact.
+float3 tone(float3 x) { float3 k = 1 - saturate(x / .14); return lerp(saturate((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14)), saturate(x), .45 * k * k); }
+float3 beforeTonemap(float3 y)
+{
+    y = clamp(y, 0, .88);
+    float3 a = max(2.51 - 2.43 * y, 1e-4), b = .03 - .59 * y, k = 1 - saturate(y / .14);
+    float3 x = lerp((-b + sqrt(max(b * b + .56 * a * y, 0))) / (2 * a), y, .45 * k * k);
+    for (int i = 0; i < 3; ++i) x = max(x - (tone(x) - y) * .002 / max(tone(x + .001) - tone(x - .001), 1e-5), 0);
+    return x;
+}
 float3 ramp(float t, float3 a, float3 b, float3 c, float3 d, float3 e, float4 s)      // five colours, the middle three at s.xyz
 {
     float3 r = lerp(a, b, saturate(t / s.x));
     r = lerp(r, c, saturate((t - s.x) / (s.y - s.x))); r = lerp(r, d, saturate((t - s.y) / (s.z - s.y))); return lerp(r, e, saturate((t - s.z) / (1 - s.z)));
+}
+
+#ifdef SM3
+#define glyphsSampler_
+#define GLYPHS sampler2D glyphs,
+#else
+#define glyphsSampler_ glyphsSampler,
+#define GLYPHS Texture2D glyphs, SamplerState glyphsSampler,
+#endif
+float textLine(GLYPHS float2 q, float3 at, float value)      // a label at u = at.x over its figures, centred on at.y; at.z = the label's row on the glyph sheet
+{
+    float a = 0; float2 t = (q - float2(at.x, 571)) / float2(46, 13);
+    if (all(t > 0) && all(t < 1)) a = TL(glyphs, float2(t.x * .359375, (t.y + at.z) * .5)).r;
+    float n = floor(clamp(value, 0, 9999) + .5), m = n > 999.5 ? 4 : n > 99.5 ? 3 : n > 9.5 ? 2 : 1;
+    t = (q - float2(at.y - 4.2 * m, 583.5)) / float2(8.4, 13);
+    if (all(t > 0) && t.x < m && t.y < 1)
+    {
+        float place = m - 1 - floor(t.x), digit = fmod(floor(n / pow(10, place) + .001), 10);
+        a = max(a, TL(glyphs, float2((184 + (digit + frac(t.x)) * 30) / 512, t.y * .5)).r);
+    }
+    return a;
 }
 
 float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), uniform float4 dashState, uniform float4 dashRoll, uniform float4 dashLight,
@@ -69,15 +102,7 @@ float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), uniform float4
     {
         float d = length(q - float2(480, 549)) / 112;
         c = toLinear(ramp(d, float3(.70, .165, .376), float3(.478, .11, .29), float3(.196, .055, .173), float3(.055, .02, .086), float3(.024, .008, .055), float4(.25, .5, .75, 0)));
-        float a = 0; float2 t = (q - float2(398.5, 571)) / float2(46, 13);      // "Scrap:"
-        if (all(t > 0) && all(t < 1)) a = TL(glyphs, float2(t.x * .359375, t.y)).r;
-        float n = floor(clamp(dashState.z, 0, 9999) + .5), m = n > 999.5 ? 4 : n > 99.5 ? 3 : n > 9.5 ? 2 : 1;
-        t = (q - float2(416 - 4.2 * m, 583.5)) / float2(8.4, 13);
-        if (all(t > 0) && t.x < m && t.y < 1)
-        {
-            float place = m - 1 - floor(t.x), digit = fmod(floor(n / pow(10, place) + .001), 10);
-            a = max(a, TL(glyphs, float2((184 + (digit + frac(t.x)) * 30) / 512, t.y)).r);
-        }
+        float a = max(textLine(glyphs, glyphsSampler_ q, float3(398.5, 416, 0), dashState.z), textLine(glyphs, glyphsSampler_ q, float3(447.5, 471, 1), dashState.w));
         c = lerp(c, float3(.62, .56, .95), a); lit = c;
     }
     else
@@ -88,10 +113,14 @@ float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), uniform float4
         float full = saturate(cold ? dashState.y : dashState.x), on = smoothstep(-.008, .008, t - (1 - full));
         c = toLinear(cold ? ice : hot) * lerp(.035, 1, on); lit = c * on;
     }
-    if (glow > .5) return float4(toScreen(lit * .5), 1);
+    if (glow > .5) return float4(toScreen(lit) * .15, 1);      // the film's own colours already hold most of its glow
     c = toScreen(c);
 #ifndef SM3
-    float flag = crHdrLinearFlag.Load(int3(0, 0, 0)); if (abs(flag - 8193.5) < .01 || abs(flag - 8195.5) < .01) c = toLinear(c);
+    float flag = crHdrLinearFlag.Load(int3(0, 0, 0)); if (abs(flag - 8193.5) < .01 || abs(flag - 8195.5) < .01) 
+    {
+        float e = autoExposure.Load(int3(0, 0, 0)); e = max(crHdrLinearFlag.Load(int3(2, 0, 0)), .01) * (e > 0 ? clamp(e, .5, 2.5) : 1);
+        c = beforeTonemap(toLinear(c)) / e;
+    }
 #endif
     return float4(c, 1);
 }

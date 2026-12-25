@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <unordered_map>
+#include <unordered_set>
 
 namespace BZROpenShim::IntroCockpitPolicy
 {
@@ -35,18 +35,30 @@ namespace BZROpenShim::IntroCockpitPolicy
         return std::clamp(value / maximum, 0.0f, 1.0f);
     }
 
-    // The ball leans as the craft turns and settles back, as in the film.
+    // Like a track ball, the ball rolls the way the craft goes: ahead, to the
+    // side and into a turn. It also gives a little on a slope, and settles
+    // back. A driving hovercraft dips its nose about 0.1, so the speed term
+    // must stay the larger one or the two cancel.
+    // Mesh axes: x left, y up, z ahead, so a positive roll takes the top to
+    // the right and a positive pitch takes it ahead.
+    struct Motion { float yawRate = 0, pitchRate = 0, upLeft = 0, upAhead = 0, speedLeft = 0, speedAhead = 0; };
     struct Ball { float roll = 0, pitch = 0; };
     constexpr float kBallLimit = 0.19f;     // about 11 degrees
     constexpr float kBallPerRate = 0.16f;   // lean per rad/s of turn
+    constexpr float kBallPerSlope = 0.3f;   // share of the slope
+    constexpr float kBallPerSpeed = 0.006f; // lean per m/s
+    constexpr float kMaxSpeed = 150.0f;     // faster is a jump to another place
     constexpr float kBallSettle = 4.0f;     // per second
 
-    inline void StepBall(Ball& ball, float yawRate, float pitchRate, float dt) noexcept
+    inline void StepBall(Ball& ball, const Motion& m, float dt) noexcept
     {
-        if (!(dt > 0) || !std::isfinite(yawRate) || !std::isfinite(pitchRate)) return;
+        const bool placed = std::hypot(m.speedLeft, m.speedAhead) > kMaxSpeed;
+        const float roll = -m.yawRate * kBallPerRate - m.upLeft * kBallPerSlope - (placed ? 0 : m.speedLeft * kBallPerSpeed);
+        const float pitch = m.pitchRate * kBallPerRate + m.upAhead * kBallPerSlope + (placed ? 0 : m.speedAhead * kBallPerSpeed);
+        if (!(dt > 0) || !std::isfinite(roll) || !std::isfinite(pitch)) return;
         const float k = 1.0f - std::exp(-kBallSettle * std::min(dt, 0.25f));
-        ball.roll += (std::clamp(yawRate * kBallPerRate, -kBallLimit, kBallLimit) - ball.roll) * k;
-        ball.pitch += (std::clamp(pitchRate * kBallPerRate, -kBallLimit, kBallLimit) - ball.pitch) * k;
+        ball.roll += (std::clamp(roll, -kBallLimit, kBallLimit) - ball.roll) * k;
+        ball.pitch += (std::clamp(pitch, -kBallLimit, kBallLimit) - ball.pitch) * k;
     }
 
     // Small turns about the mesh's ahead (z) and side (x) axes, x y z w.
@@ -69,31 +81,28 @@ namespace BZROpenShim::IntroCockpitPolicy
         pitchRate = x * s; yawRate = y * s;
     }
 
-    // Visibility flags of the stock cockpit parts hidden by the dash. Only
-    // objects found attached right now are ever acted on; an address here is
-    // a key, never followed.
+    // A world direction seen from a craft with this w x y z orientation.
+    inline void IntoCraft(const float turn[4], const float world[3], float out[3]) noexcept
+    {
+        const float w = turn[0], x = -turn[1], y = -turn[2], z = -turn[3];
+        const float tx = 2 * (y * world[2] - z * world[1]), ty = 2 * (z * world[0] - x * world[2]), tz = 2 * (x * world[1] - y * world[0]);
+        out[0] = world[0] + w * tx + y * tz - z * ty;
+        out[1] = world[1] + w * ty + z * tx - x * tz;
+        out[2] = world[2] + w * tz + x * ty - y * tx;
+    }
+
+    // Stock cockpit submeshes hidden by the dash. Only those found attached
+    // right now are ever acted on; an address here is a key, never followed.
     class HiddenParts
     {
     public:
         // True when the part must be hidden now.
-        bool Hide(const void* part, uint32_t flags)
-        {
-            if (flags == 0) return false;
-            m_flags[part] = flags;
-            return true;
-        }
-        // The flags to put back, or 0 to leave the part alone.
-        uint32_t Restore(const void* part, uint32_t flags)
-        {
-            const auto it = m_flags.find(part);
-            if (it == m_flags.end()) return 0;
-            const uint32_t saved = flags == 0 ? it->second : 0;
-            m_flags.erase(it);
-            return saved;
-        }
-        bool Empty() const { return m_flags.empty(); }
-        void Clear() { m_flags.clear(); }
+        bool Hide(const void* part, bool visible) { return visible && (m_parts.insert(part), true); }
+        // True when it is ours to show again.
+        bool Restore(const void* part, bool visible) { return m_parts.erase(part) && !visible; }
+        bool Empty() const { return m_parts.empty(); }
+        void Clear() { m_parts.clear(); }
     private:
-        std::unordered_map<const void*, uint32_t> m_flags;
+        std::unordered_set<const void*> m_parts;
     };
 }

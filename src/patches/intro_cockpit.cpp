@@ -9,9 +9,9 @@
 // the pilot's eye, so no craft's POV or cockpit size matters and it never lags
 // the view. Nothing of ours hangs on a node the engine destroys.
 //
-// The craft's own cockpit stays loaded: the objects on its first-person node
+// The craft's own cockpit stays loaded: the entities on its first-person node
 // (GameObject+0xF0 render owner, +0xC8, UpdateCockpitNode GOG 0x00681610) get
-// Ogre visibility flags 0 while the dash is up and their own flags back after.
+// their submeshes switched off while the dash is up and back on after.
 // Parts are only touched while found attached to the live node.
 //
 // The HUD draws after the scene, so the stock radar (grid, cone, compass,
@@ -53,7 +53,7 @@ namespace BZROpenShim::IntroCockpit
         constexpr int kCockpitViewMode = 1;
         constexpr uintptr_t kRenderOwnerOffset = 0xF0;
         constexpr uintptr_t kCockpitNodeOffset = 0xC8;
-        constexpr unsigned kMaxParts = 32;
+        constexpr unsigned kMaxParts = 128;
         constexpr uint8_t kNoQueueGroup = 0xFF;
         constexpr size_t kSharedPtrUseCountOffset = 0x14;
 
@@ -63,7 +63,7 @@ namespace BZROpenShim::IntroCockpit
         using FnU16 = uint16_t(__thiscall*)(void*);
         using FnAt = void*(__thiscall*)(void*, uint16_t);
         using FnGetU32 = uint32_t(__thiscall*)(void*);
-        using FnSetU32 = void(__thiscall*)(void*, uint32_t);
+        using FnSubAt = void*(__thiscall*)(void*, uint32_t);
         using FnGetU8 = uint8_t(__thiscall*)(void*);
         using FnSetU8 = void(__thiscall*)(void*, uint8_t);
         using FnSetBool = void(__thiscall*)(void*, bool);
@@ -78,8 +78,11 @@ namespace BZROpenShim::IntroCockpit
         {
             FnU16 attachedCount = nullptr;
             FnAt attachedAt = nullptr;
-            FnGetU32 getFlags = nullptr;
-            FnSetU32 setFlags = nullptr;
+            const void* entityTables[3]{};
+            FnGetU32 subCount = nullptr;
+            FnSubAt subAt = nullptr;
+            FnBool subVisible = nullptr;
+            FnSetBool subSetVisible = nullptr;
             FnGetU8 getQueue = nullptr;
             FnSetU8 setQueue = nullptr;
             FnSetBool setCastShadows = nullptr;
@@ -121,8 +124,9 @@ namespace BZROpenShim::IntroCockpit
         Policy::HiddenParts g_hidden;
         Policy::Ball g_ball;
         float g_lastTurn[4]{};
+        float g_lastEye[3]{};
         const void* g_lastNode = nullptr;
-        float g_seconds = 0;
+        const char* g_missing = nullptr;    // what kept the dash away last step
 
 #define OS_STR "?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@"
         bool ApiReady()
@@ -131,8 +135,13 @@ namespace BZROpenShim::IntroCockpit
             Api& o = g_api;
             o.attachedCount = ResolveOgreProc<FnU16>("?numAttachedObjects@SceneNode@Ogre@@UBEGXZ");
             o.attachedAt = ResolveOgreProc<FnAt>("?getAttachedObject@SceneNode@Ogre@@UAEPAVMovableObject@2@G@Z");
-            o.getFlags = ResolveOgreProc<FnGetU32>("?getVisibilityFlags@MovableObject@Ogre@@UBEIXZ");
-            o.setFlags = ResolveOgreProc<FnSetU32>("?setVisibilityFlags@MovableObject@Ogre@@UAEXI@Z");
+            o.entityTables[0] = ResolveOgreProc<const void*>("??_7Entity@Ogre@@6B@");
+            o.entityTables[1] = ResolveOgreProc<const void*>("??_7Entity@Ogre@@6BAnimableObject@1@@");
+            o.entityTables[2] = ResolveOgreProc<const void*>("??_7Entity@Ogre@@6BShadowCaster@1@@");
+            o.subCount = ResolveOgreProc<FnGetU32>("?getNumSubEntities@Entity@Ogre@@QBEIXZ");
+            o.subAt = ResolveOgreProc<FnSubAt>("?getSubEntity@Entity@Ogre@@QBEPAVSubEntity@2@I@Z");
+            o.subVisible = ResolveOgreProc<FnBool>("?isVisible@SubEntity@Ogre@@UBE_NXZ");
+            o.subSetVisible = ResolveOgreProc<FnSetBool>("?setVisible@SubEntity@Ogre@@UAEX_N@Z");
             o.getQueue = ResolveOgreProc<FnGetU8>("?getRenderQueueGroup@MovableObject@Ogre@@UBEEXZ");
             o.setQueue = ResolveOgreProc<FnSetU8>("?setRenderQueueGroup@Entity@Ogre@@UAEXE@Z");
             o.setCastShadows = ResolveOgreProc<FnSetBool>("?setCastShadows@MovableObject@Ogre@@QAEX_N@Z");
@@ -155,7 +164,8 @@ namespace BZROpenShim::IntroCockpit
             o.findConstant = ResolveOgreProc<FnFind>("?_findNamedConstantDefinition@GpuProgramParameters@Ogre@@QBEPBUGpuConstantDefinition@2@ABV" OS_STR "_N@Z");
             o.setVector4 = ResolveOgreProc<FnSetVector4>("?setNamedConstant@GpuProgramParameters@Ogre@@QAEXABV" OS_STR "ABVVector4@2@@Z");
             const HookEngine::EngineRow rows[] = { {"CurrentViewMode", &g_viewModeAddr} };
-            const bool ok = o.attachedCount && o.attachedAt && o.getFlags && o.setFlags && o.getQueue && o.setQueue &&
+            const bool ok = o.attachedCount && o.attachedAt && o.entityTables[0] && o.entityTables[1] && o.entityTables[2] &&
+                o.subCount && o.subAt && o.subVisible && o.subSetVisible && o.getQueue && o.setQueue &&
                 o.setCastShadows && o.orientation && o.groups && o.groupExists && o.createGroup && o.addLocation &&
                 o.initGroup && o.materials && o.getMaterial && o.techniqueCount && o.techniqueAt && o.passCount &&
                 o.passAt && o.hasVertex && o.hasFragment && o.vertexParameters && o.fragmentParameters &&
@@ -265,42 +275,59 @@ namespace BZROpenShim::IntroCockpit
             __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
         }
 
-        unsigned ReadParts(void* node, void* (&parts)[kMaxParts], uint32_t (&flags)[kMaxParts], uint8_t (&queues)[kMaxParts]) noexcept
+        bool IsEntity(void* object)
+        {
+            const void* const table = *reinterpret_cast<void* const*>(object);
+            return table == g_api.entityTables[0] || table == g_api.entityTables[1] || table == g_api.entityTables[2];
+        }
+
+        // The submeshes on the first-person node. The engine rewrites the
+        // object's own visibility flags every frame, but never a submesh's.
+        unsigned ReadParts(void* node, void* (&parts)[kMaxParts], bool (&visible)[kMaxParts], uint8_t (&queues)[kMaxParts]) noexcept
         {
             unsigned count = 0;
             __try
             {
                 const unsigned attached = g_api.attachedCount(node);
-                for (unsigned i = 0; i < attached && i < kMaxParts; ++i)
+                for (unsigned i = 0; i < attached; ++i)
                 {
-                    void* const part = g_api.attachedAt(node, static_cast<uint16_t>(i));
-                    if (!part) continue;
-                    flags[count] = g_api.getFlags(part);
-                    queues[count] = g_api.getQueue(part);
-                    parts[count++] = part;
+                    void* const object = g_api.attachedAt(node, static_cast<uint16_t>(i));
+                    if (!object || !IsEntity(object)) continue;
+                    const uint8_t queue = g_api.getQueue(object);
+                    const uint32_t submeshes = g_api.subCount(object);
+                    for (uint32_t sub = 0; sub < submeshes && count < kMaxParts; ++sub)
+                    {
+                        void* const part = g_api.subAt(object, sub);
+                        if (!part) continue;
+                        visible[count] = g_api.subVisible(part);
+                        queues[count] = queue;
+                        parts[count++] = part;
+                    }
                 }
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
             return count;
         }
 
-        void WriteFlags(void* part, uint32_t flags) noexcept
+        void ShowPart(void* part, bool show) noexcept
         {
-            __try { g_api.setFlags(part, flags); }
+            __try { g_api.subSetVisible(part, show); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
         void HideStockCockpit(void* node)
         {
-            void* parts[kMaxParts]; uint32_t flags[kMaxParts]; uint8_t queues[kMaxParts];
-            const unsigned count = ReadParts(node, parts, flags, queues);
+            void* parts[kMaxParts]; bool visible[kMaxParts]; uint8_t queues[kMaxParts];
+            const unsigned count = ReadParts(node, parts, visible, queues);
+            unsigned hidden = 0;
             for (unsigned i = 0; i < count; ++i)
             {
-                if (!g_hidden.Hide(parts[i], flags[i])) continue;
-                WriteFlags(parts[i], 0);
+                if (!g_hidden.Hide(parts[i], visible[i])) continue;
+                ShowPart(parts[i], false);
                 g_queue = queues[i];
-                LogShimA(LogLevel::Debug, kComponent, "Hid a stock cockpit part (flags=%08X queue=%u of %u)", flags[i], queues[i], count);
+                ++hidden;
             }
+            if (hidden) LogShimA(LogLevel::Debug, kComponent, "Hid %u of %u stock cockpit submeshes (queue=%u)", hidden, count, g_queue);
         }
 
         void RestoreStockCockpit()
@@ -308,10 +335,10 @@ namespace BZROpenShim::IntroCockpit
             if (g_hidden.Empty()) return;
             void* const node = ReadCockpitNode();
             if (!node) return;
-            void* parts[kMaxParts]; uint32_t flags[kMaxParts]; uint8_t queues[kMaxParts];
-            const unsigned count = ReadParts(node, parts, flags, queues);
+            void* parts[kMaxParts]; bool visible[kMaxParts]; uint8_t queues[kMaxParts];
+            const unsigned count = ReadParts(node, parts, visible, queues);
             for (unsigned i = 0; i < count; ++i)
-                if (const uint32_t back = g_hidden.Restore(parts[i], flags[i])) WriteFlags(parts[i], back);
+                if (g_hidden.Restore(parts[i], visible[i])) ShowPart(parts[i], true);
         }
 
         bool IsPerson(void* craft)
@@ -418,13 +445,19 @@ namespace BZROpenShim::IntroCockpit
         void* craft = nullptr;
         void* node = nullptr;
         ContextualHud::PlayerGauges gauges;
-        float eye[3]{};
-        if (!g_on || !ApiReady() || !AssetsReady() || !ReadCraft(craft, node) || IsPerson(craft) ||
-            !ContextualHud::ReadPlayerGauges(gauges) || !Hooks::TryGetMainViewCamera(eye, nullptr))
+        float eye[3]{}, fovY = 0;
+        const char* const missing = !g_on ? "" : !ApiReady() ? "engine calls" : !AssetsReady() ? "assets" :
+            !ReadCraft(craft, node) ? "a craft in the cockpit view" : IsPerson(craft) ? "a craft (on foot)" :
+            !ContextualHud::ReadPlayerGauges(gauges) ? "hull and ammo readings" :
+            !Hooks::TryGetMainViewCamera(eye, &fovY) ? "the main camera" : nullptr;
+        if (missing)
         {
+            if (g_on && missing != g_missing) LogShimA(LogLevel::Info, kComponent, "Not shown: waiting for %s", missing);
+            g_missing = missing;
             StopShowing();
             return;
         }
+        g_missing = nullptr;
 
         // Before EnsureDash: the dash takes the stock cockpit's render queue.
         const uint8_t queueBefore = g_queue;
@@ -435,16 +468,28 @@ namespace BZROpenShim::IntroCockpit
         float turn[4]{};
         if (node && ReadTurn(node, turn))
         {
-            float pitchRate = 0, yawRate = 0;
-            if (node == g_lastNode) Policy::TurnRates(g_lastTurn, turn, dt, pitchRate, yawRate);
-            Policy::StepBall(g_ball, yawRate, pitchRate, dt);
+            Policy::Motion m;
+            const float up[3] = {0, 1, 0};
+            float seen[3]{};
+            Policy::IntoCraft(turn, up, seen);
+            // The craft's node has x right and z behind, the dash x left and z ahead.
+            m.upLeft = -seen[0]; m.upAhead = -seen[2];
+            if (node == g_lastNode && dt > 0)
+            {
+                Policy::TurnRates(g_lastTurn, turn, dt, m.pitchRate, m.yawRate);
+                m.pitchRate = -m.pitchRate;
+                const float moved[3] = {(eye[0] - g_lastEye[0]) / dt, (eye[1] - g_lastEye[1]) / dt, (eye[2] - g_lastEye[2]) / dt};
+                Policy::IntoCraft(turn, moved, seen);
+                m.speedLeft = -seen[0]; m.speedAhead = -seen[2];
+            }
+            Policy::StepBall(g_ball, m, dt);
             std::memcpy(g_lastTurn, turn, sizeof(turn));
+            std::memcpy(g_lastEye, eye, sizeof(eye));
             g_lastNode = node;
         }
-        g_seconds = std::fmod(g_seconds + (dt > 0 ? dt : 0), 3600.0f);
         const float state[4] = { Policy::Fraction(gauges.hull, gauges.maxHull),
             Policy::Fraction(static_cast<float>(gauges.ammo), static_cast<float>(gauges.maxAmmo)),
-            static_cast<float>(gauges.scrap), g_seconds };
+            static_cast<float>(gauges.scrap), static_cast<float>(gauges.pilots) };
         float roll[4]{};
         Policy::BallQuaternion(g_ball, roll);
         WriteUniforms(state, roll);
@@ -452,7 +497,7 @@ namespace BZROpenShim::IntroCockpit
         const float upright[4] = {1, 0, 0, 0}, unit[3] = {1, 1, 1};
         if (!Hooks::SetShimOwnedObjectTransform(g_node, g_entity, eye, upright, unit)) { StopShowing(); return; }
         if (!g_showing.exchange(true, std::memory_order_acq_rel))
-            ContextualHud::SetDashOwnership(HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap);
+            ContextualHud::SetDashOwnership(HudOwnership::Hull | HudOwnership::Ammo | HudOwnership::Scrap | HudOwnership::DashPilots);
     }
 
     bool PlaceRadar(int& centreX, int& centreY, int& radius, int width, int height) noexcept

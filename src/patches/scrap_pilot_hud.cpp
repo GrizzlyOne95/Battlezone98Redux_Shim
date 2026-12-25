@@ -828,6 +828,7 @@ namespace BZROpenShim
             void* buffer, void* material, int spriteId,
             int x, int y, int w, int h, int a, int b)
         {
+            if (ContextualHud::ExternallyOwned(ContextualHud::Group::Scrap)) return;
             const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Scrap);
             __try
             {
@@ -841,6 +842,7 @@ namespace BZROpenShim
             void* buffer, void* material, int spriteId,
             int x, int y, int w, int h, int a, int b)
         {
+            if (ContextualHud::ExternallyOwned(ContextualHud::Group::Pilots)) return;
             const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Pilots);
             __try
             {

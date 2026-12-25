@@ -23,7 +23,7 @@ namespace BZROpenShim::ContextualHud
     // The intro film cockpit shows these readouts itself. Kept apart from the
     // EXU mask, which its client replaces and an unloaded exu.dll clears.
     void SetDashOwnership(uint32_t mask);
-    struct PlayerGauges { float hull = 0, maxHull = 0; uint32_t ammo = 0, maxAmmo = 0, scrap = 0; };
+    struct PlayerGauges { float hull = 0, maxHull = 0; uint32_t ammo = 0, maxAmmo = 0, scrap = 0, pilots = 0; };
     // The local player's craft right now. Game thread.
     bool ReadPlayerGauges(PlayerGauges& out);
 

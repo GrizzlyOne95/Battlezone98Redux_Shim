@@ -25,8 +25,10 @@ param(
     [string]$MapDir = "addon\Legacy Instant Action",
     [string]$Fixture = "",
     [string]$EnvSet = "",
-    # "1600:220c;1800:27": once frame N is captured, press virtual key K (c = with Ctrl).
-    [string]$KeysAfter = ""
+    # "1600:220c;1800:27": once frame N is captured, press virtual key K (c = with Ctrl, s = with Shift).
+    [string]$KeysAfter = "",
+    # More game arguments, e.g. "/renderer:dx9".
+    [string]$GameArgs = ""
 )
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -131,7 +133,7 @@ try {
         }
         Set-Content $iniPath $lines
     }
-    $proc = Start-BZRGameProcess -FilePath $exe -ArgumentList "$Map.bzn" -WorkingDirectory $GameRoot -PassThru
+    $proc = Start-BZRGameProcess -FilePath $exe -ArgumentList ("$Map.bzn $GameArgs".Trim()) -WorkingDirectory $GameRoot -PassThru
     Write-Host "[capture] $Label launched PID=$($proc.Id) renderer=$(if ($RendererDir) { $RendererDir } else { "installed" }) root=$GameRoot"
     $want = ($Frames -split ',').Count
     $keys = [System.Collections.Generic.List[string]]@($KeysAfter -split ';' | Where-Object { $_ })
@@ -141,12 +143,12 @@ try {
         $proc.Refresh(); if ($proc.HasExited) { Write-Warning "game exited early"; break }
         $pngs = @(Get-ChildItem $logDir -Filter "openshim_frame_*.png" -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -gt $start })
-        if ($keys.Count -and $keys[0] -match '^(\d+):(\d+)(c?)$') {
-            $after = [int]$Matches[1]; $vk = [int]$Matches[2]; $withCtrl = $Matches[3] -eq 'c'
+        if ($keys.Count -and $keys[0] -match '^(\d+):(\d+)([cs]?)$') {
+            $after = [int]$Matches[1]; $vk = [int]$Matches[2]; $withCtrl = $Matches[3] -eq 'c'; $withShift = $Matches[3] -eq 's'
             if ($pngs | Where-Object { $_.BaseName -match '(\d+)$' -and [int]$Matches[1] -ge $after }) {
                 $keys.RemoveAt(0)
-                Send-BZRMissionKey -ProcessId $proc.Id -VirtualKey $vk -HoldMs 500 -Ctrl:$withCtrl
-                Write-Host "[capture] key $vk ctrl=$withCtrl sent after frame $after"
+                Send-BZRMissionKey -ProcessId $proc.Id -VirtualKey $vk -HoldMs 500 -Ctrl:$withCtrl -Shift:$withShift
+                Write-Host "[capture] key $vk ctrl=$withCtrl shift=$withShift sent after frame $after"
             }
         }
         if ($pngs.Count -ge $want) { Start-Sleep -Seconds 3; break }

@@ -8,22 +8,31 @@ sets how a session starts. Visual only, so it also works in multiplayer.
 | --- | --- |
 | left bar, green to red | hull |
 | right pale-blue bar | ammo |
-| screen: "Scrap:" and a number | scrap |
+| screen: "Scrap:" and a number | scrap; pilots in the same style on its right half (not in the film) |
 | dish on the left | the stock radar, live |
-| ball on the right | leans as the craft turns, as in the film |
+| ball on the right | rolls a little the way the craft goes: ahead, sideways, into a turn |
 
 ## How it works
 
 - `src/patches/intro_cockpit.cpp`, rules in `include/intro_cockpit_policy.h`.
 - One shim-owned mesh at the camera. `osh_film_dash.hlsl` draws it in view space and with the
   film's own field of view, so no craft's POV, scale or player FOV matters.
-- The craft's cockpit stays loaded. Objects on its first-person node get visibility flags 0 while
-  the dash is up and their own flags back after. Only parts found attached right now are touched.
+- The craft's cockpit stays loaded. The submeshes on its first-person node are switched off
+  while the dash is up and on again after (the engine rewrites the object's own visibility flags every
+  frame). Only submeshes found attached right now are touched.
 - Shown in the cockpit view only (`CurrentViewMode` 1), never on foot.
 - The radar projection moves onto the dish after the stock layout builder ran
   (`radar_layout.cpp`); the builder lays it out afresh each frame, so nothing needs restoring.
-- Stock hull, ammo and scrap readouts yield through `ContextualHud::SetDashOwnership`, separate from the
-  mask EXU owns. Weapon list and pilots stay.
+- Stock hull, ammo, scrap and pilot readouts yield through `ContextualHud::SetDashOwnership`, separate from the
+  mask EXU owns. The weapon list stays. The black plate behind the bars goes too, in both HUDs that
+  draw one (`contextual_hud.cpp` stock, `legacy_hud.cpp` 1.5 style); it would cover the ball.
+- With `HdrPipeline` on, the shader runs that pipeline's tone curve backwards, so the picture keeps the
+  film's colours. If the curve in `dx11_hdr_pipeline.cpp` changes, change `tone` in the shader with it.
+  It also divides by the exposure the pipeline is about to apply: the fixed part from a texel of the flag
+  texture (t30), the automatic part from last frame's exposure texture (t29). `dx11_hdr_pipeline.cpp`
+  binds both.
+- The ball's directions are pinned by `intro_cockpit_policy_tests.cpp`. The craft's node has x right and z
+  behind; the mesh has x left and z ahead.
 - Art: `resources/ui/custom_widgets/osh_film_*`, installed to `openshim\ui`, and parsed in its own
   resource group at first use. If a file is missing the stock cockpit stays and the log says which.
 
