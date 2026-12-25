@@ -29,6 +29,45 @@ namespace BZROpenShim::IntroCockpitPolicy
                  static_cast<int>(std::lround(kDishRadius * scale)) };
     }
 
+    // The weapon list sits between the right pod's four rings, as in the 1998
+    // beta: its left edge, and the middle of its rows' top edges.
+    constexpr double kListU = 681.0, kListV = 515.0;
+    struct ListPlace { int left = 0, middle = 0; };
+    inline ListPlace ListOnScreen(int width, int height) noexcept
+    {
+        const double scale = height * 0.5 / kFilmHalfHeight;
+        return { static_cast<int>(std::lround(width * 0.5 + (kListU - kFilmCentreU) * scale)),
+                 static_cast<int>(std::lround(height * 0.5 + (kListV - kFilmCentreV) * scale)) };
+    }
+
+    // Where the game put the list, from the frame before: any number of
+    // weapons and any interface scale ends up in the same place.
+    struct ListBounds
+    {
+        int left = 0, top = 0, bottom = 0;
+        bool any = false;
+        void Add(int x, int y) noexcept
+        {
+            left = any ? (std::min)(left, x) : x;
+            top = any ? (std::min)(top, y) : y;
+            bottom = any ? (std::max)(bottom, y) : y;
+            any = true;
+        }
+    };
+    struct WeaponList { ListBounds last, now; };
+    inline void NextListFrame(WeaponList& list) noexcept
+    {
+        if (list.now.any) list.last = list.now;
+        list.now = {};
+    }
+    inline void PlaceRow(WeaponList& list, const ListPlace* place, int& x, int& y) noexcept
+    {
+        list.now.Add(x, y);
+        if (!place || !list.last.any) return;
+        x += place->left - list.last.left;
+        y += place->middle - (list.last.top + list.last.bottom) / 2;
+    }
+
     inline float Fraction(float value, float maximum) noexcept
     {
         if (!std::isfinite(value) || !std::isfinite(maximum) || maximum <= 0) return 0.0f;
@@ -89,6 +128,51 @@ namespace BZROpenShim::IntroCockpitPolicy
         out[0] = world[0] + w * tx + y * tz - z * ty;
         out[1] = world[1] + w * ty + z * tx - x * tz;
         out[2] = world[2] + w * tz + x * ty - y * tx;
+    }
+
+    // Heavy damage breaks the radar up, timed like the film's at 87 s: static,
+    // the radar for a moment, static again, twice over. `held` is the hull a
+    // hit is measured from; it sinks slowly, so light fire never adds up.
+    constexpr float kHeavyHit = 0.12f;      // of the full hull
+    constexpr float kHeldPerSecond = 0.05f;
+    constexpr float kStaticLength = 1.6f, kStaticRest = 4.0f;
+    struct Static { const void* craft = nullptr; float held = 0, time = -1; };
+
+    inline void StepStatic(Static& s, const void* craft, float hull, float dt) noexcept
+    {
+        if (craft != s.craft || !std::isfinite(hull)) { s = {craft, std::isfinite(hull) ? hull : 0.0f, -1}; return; }
+        if (!(dt > 0)) return;
+        if (s.time >= 0)
+        {
+            s.time += dt; s.held = hull;
+            if (s.time > kStaticLength + kStaticRest) s.time = -1;
+            return;
+        }
+        s.held = std::max(hull, s.held - kHeldPerSecond * dt);
+        if (s.held - hull >= kHeavyHit) { s.time = 0; s.held = hull; }
+    }
+
+    // 0 clear, 0.5 mixed with the radar, 1 only static (the radar is gone).
+    inline float StaticLevel(const Static& s) noexcept
+    {
+        const float t = s.time;
+        if (t < 0 || t >= kStaticLength || (t >= 0.33f && t < 0.47f) || (t >= 0.735f && t < 0.86f)) return 0;
+        return t < 0.07f || t >= 1.53f ? 0.5f : 1.0f;
+    }
+
+    // Warning lights: on below `low`, off again above `low` + 0.05. A craft
+    // without that gauge (no ammo of its own) has nothing to warn about.
+    constexpr float kLowHull = 0.25f, kLowAmmo = 0.15f;
+    inline bool Warn(bool on, float value, float maximum, float low) noexcept
+    {
+        return std::isfinite(maximum) && maximum > 0 && Fraction(value, maximum) < low + (on ? 0.05f : 0.0f);
+    }
+
+    // Heading, clockwise from north, from north as the craft sees it.
+    inline float Heading(float northRight, float northAhead) noexcept
+    {
+        const float h = -std::atan2(northRight, northAhead);
+        return std::isfinite(h) ? h : 0.0f;
     }
 
     // Stock cockpit submeshes hidden by the dash. Only those found attached

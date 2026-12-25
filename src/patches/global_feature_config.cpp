@@ -433,7 +433,9 @@ namespace BZROpenShim
 
             value = false;
             TryGetUserConfigBool(kUserConfigDisplaySection, "IntroFilmCockpit", value);
-            IntroCockpit::Configure(value);
+            bool cleanView = false;
+            TryGetUserConfigBool(kUserConfigDisplaySection, "IntroFilmCleanView", cleanView);
+            IntroCockpit::Configure(value, cleanView);
             value = true;
 
             ReloadScrapPilotHudColors();

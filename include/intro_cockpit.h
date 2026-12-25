@@ -14,7 +14,8 @@ namespace BZROpenShim::IntroCockpit
 {
     // [Display] IntroFilmCockpit: whether the dash is on at the start.
     // Re-reading the same value leaves a Ctrl+\ choice alone.
-    void Configure(bool startOn) noexcept;
+    // [Display] IntroFilmCleanView: the weapon list goes away with the dash up.
+    void Configure(bool startOn, bool cleanView) noexcept;
 
     // Key filter, any thread. Applied on the next Tick.
     void RequestToggle() noexcept;
@@ -32,6 +33,11 @@ namespace BZROpenShim::IntroCockpit
     // Moves the radar projection onto the dish, after the stock layout
     // builder ran. False (nothing written) while the dash is not up.
     bool PlaceRadar(int& centreX, int& centreY, int& radius, int width, int height) noexcept;
+
+    // The weapon list draw starts a new frame / puts one of its icons or names.
+    // Moves it onto the right pod while the dash is up. Frame thread only.
+    void BeginWeaponList() noexcept;
+    void PlaceWeaponRow(int& x, int& y) noexcept;
 
     // The scene is about to go. `destroy`: its entities are still alive and
     // ours is destroyed here; otherwise its pointers are only forgotten.

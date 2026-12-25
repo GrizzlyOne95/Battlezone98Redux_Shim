@@ -723,6 +723,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Start with the cockpit from Battlezone's 1998 intro film in every craft: hull on the left bar, ammo on the right, "
       "scrap on the screen and the radar on its dish. Ctrl+\\ switches it at any time." },
+    { "1998 Intro Clean View", "Display", "IntroFilmCleanView", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Hide the weapon list while the 1998 intro cockpit is up, for the film's empty view. The reticle stays." },
     // Local HUD geometry, so this one is not single-player only.
     { "Radar Size", "Display", "RadarSizeScale", nullptr, 0,
       kShimSettingsRadarScaleValues, kShimSettingsRadarScaleLabels, 5, 0,
@@ -1888,7 +1892,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "MenuTextSize", "Normal" }, { "MenuNarration", "0" },
-    { "TargetPolicy", "Default" }, { "LegacyHud", "0" }, { "IntroFilmCockpit", "0" }, { "RadarSizeScale", "1.0" },
+    { "TargetPolicy", "Default" }, { "LegacyHud", "0" }, { "IntroFilmCockpit", "0" }, { "IntroFilmCleanView", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "WeaponInspectKey", "off" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
