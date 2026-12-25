@@ -1,6 +1,7 @@
 #include "contextual_hud.h"
 #include "hud_ownership_policy.h"
 #include "hud_palette.h"
+#include "intro_cockpit.h"
 #include "BZROpenShim.h"
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
@@ -72,6 +73,7 @@ namespace BZROpenShim::ContextualHud
         int g_meterBound = 0;
         constexpr size_t kRadar = static_cast<size_t>(Group::Radar);
         uint32_t g_radarRender = 0, g_radarSlot = 0, g_radarContactCall = 0, g_radarContactTime = 0, g_radarTime = 0;
+        uint32_t g_radarRect = 0;
         uint32_t g_radarCompass = 0, g_radarDiamondCall = 0, g_radarDiamond = 0, g_radarTarget = 0, g_radarRange = 0;
         uint32_t g_radarCompact = 0, g_radarMode = 0, g_radarGroup = 0, g_radarUnit = 0, g_radarShow = 0, g_radarAlt = 0;
         uintptr_t g_radarInstance = 0; // Identity token only.
@@ -201,10 +203,36 @@ namespace BZROpenShim::ContextualHud
         }
         void __cdecl RadarCompass(void* v, int id, int x, int y, uint32_t flags, float scale)
         {
+            if (RadarOnDash()) return; // the dash turns its own plates
             const float saved = g_drawOpacity;
             if (g_inRadar && g_keepCompass.load(std::memory_order_relaxed)) g_drawOpacity = g_beforeRadarOpacity;
             __try { reinterpret_cast<Sprite>(g_sprite)(v,id,x,y,flags,scale); }
             __finally { g_drawOpacity = saved; }
+        }
+        // On the intro film dash vehicles are round dots, as in the film: the
+        // stock square with its corners left out. Buildings keep the square.
+        void __cdecl RadarVehicle(void* v, int x1, int y1, int x2, int y2, uint32_t color, uint32_t mode)
+        {
+            using Rect = void(__cdecl*)(void*,int,int,int,int,uint32_t,uint32_t);
+            const auto rect = reinterpret_cast<Rect>(g_radarRect);
+            const int cut = RadarOnDash() ? DotCorner(x2-x1,y2-y1) : 0;
+            if (cut <= 0) { rect(v,x1,y1,x2,y2,color,mode); return; }
+            // Both corners belong to the rectangle, so the strips must not share a row.
+            rect(v,x1+cut,y1,x2-cut,y1+cut-1,color,mode);
+            rect(v,x1,y1+cut,x2,y2-cut,color,mode);
+            rect(v,x1+cut,y2-cut+1,x2-cut,y2,color,mode);
+        }
+        bool InstallRadarDots()
+        {
+            static int state = 0; // game thread only, like SetDashOwnership
+            if (!state)
+            {
+                uint32_t site = 0;
+                const HookEngine::EngineRow rows[] = { {"HudRadarVehicleRect",&g_radarRect}, {"HudRadarVehicleRectCall",&site} };
+                state = HookEngine::BindEngineRows("Round radar contacts",rows) &&
+                    RedirectCallTarget(site,g_radarRect,reinterpret_cast<uintptr_t>(RadarVehicle)) ? 1 : -1;
+            }
+            return state > 0;
         }
         void __cdecl RadarDiamond(void* v, int x, int y, int radius, uint32_t color, uint32_t mode)
         {
@@ -637,6 +665,7 @@ namespace BZROpenShim::ContextualHud
         void __cdecl WeaponText(void* font, void* v, int x, int y, const char* text)
         {
             if (ExternallyOwned(Group::Weapons)) return;
+            IntroCockpit::PlaceWeaponRow(x,y);
             const float previous = BeginDraw(Group::Weapons);
             __try { reinterpret_cast<Font>(g_font)(font,v,x,y,text); }
             __finally { EndDraw(previous); }
@@ -644,6 +673,7 @@ namespace BZROpenShim::ContextualHud
         void __cdecl WeaponIcon(void* v, int id, int x, int y, uint32_t flags, float scale)
         {
             if (ExternallyOwned(Group::Weapons)) return;
+            IntroCockpit::PlaceWeaponRow(x,y);
             const float previous = BeginDraw(Group::Weapons);
             __try { reinterpret_cast<Sprite>(g_sprite)(v,id,x,y,flags,scale); }
             __finally { EndDraw(previous); }
@@ -655,6 +685,7 @@ namespace BZROpenShim::ContextualHud
         void __cdecl WeaponPlate(void* v, void* material, int id, int x, int y, int w, int h, uint32_t flags, float z)
         {
             g_plateRect = {x, y, w, h, GetTickCount64()};
+            IntroCockpit::BeginWeaponList();
             if (ExternallyOwned(Group::Weapons)) return;
             // It also holds the hull and ammo bars, and covers the dash's ball.
             if (g_dashOwner.load(std::memory_order_acquire)) return;
@@ -878,6 +909,8 @@ namespace BZROpenShim::ContextualHud
         {
             HookEngine::FrameThreadSitesScope frameSites;
             if (!IsCompatibleGameVersion() || !Install() || !InstallMeters()) return false;
+            if ((mask & HudOwnership::DashRadar) && (!InstallRadar() || !InstallRadarDots()))
+                Log(L"[HUDFADE] The stock radar keeps its own look on the intro cockpit's dish\n");
         }
         g_dashOwner.store(mask,std::memory_order_release);
         return true;
@@ -982,6 +1015,7 @@ namespace BZROpenShim::ContextualHud
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
+    bool RadarOnDash() noexcept { return HudOwnership::Claimed(g_dashOwner.load(std::memory_order_acquire),HudOwnership::DashRadar) && !ExternallyOwned(Group::Radar); }
     float RadarDrawOpacity() noexcept { return !ExternallyOwned(Group::Radar) && g_inRadar && g_radarFrame.active ? g_drawOpacity : 1; }
     float BeginDraw(Group group) noexcept
     {

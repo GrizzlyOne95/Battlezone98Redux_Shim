@@ -15,6 +15,8 @@ namespace BZROpenShim::ContextualHud
     float CurrentDrawOpacity() noexcept;
     // Direct radar grid geometry bypasses the normal sprite/fill color helpers.
     float RadarDrawOpacity() noexcept;
+    // The intro film dash is up and the stock radar plays on its dish.
+    bool RadarOnDash() noexcept;
     // External presentation lease. Adapters suppress only the claimed native
     // draws and bypass OpenShim styling/fading, while command input stays native.
     uint32_t ExternalOwnership() noexcept;

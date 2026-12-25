@@ -112,6 +112,12 @@ namespace BZROpenShim::ContextualHud
         // Same all-available-weapons-unaffordable condition as native status.
         return insufficient != 0 && insufficient == available;
     }
+    // How much to leave out of each corner so a small square reads as a dot.
+    inline int DotCorner(int width, int height)
+    {
+        const int side = width < height ? width : height;
+        return side < 3 ? 0 : (side * 3 + 5) / 10;
+    }
     inline uint32_t ScaleAlpha(uint32_t color, float opacity)
     {
         if (!std::isfinite(opacity) || opacity >= 1) return color;

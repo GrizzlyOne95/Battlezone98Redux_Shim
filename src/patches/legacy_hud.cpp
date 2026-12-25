@@ -535,6 +535,7 @@ namespace BZROpenShim
                 // enabled-and-affordable.
                 {
                 GroupScope weaponScope(Group::Weapons);
+                IntroCockpit::BeginWeaponList();
                 for (int i = 0; weapons && i < 5; ++i)
                 {
                     if (!s.name[i] && s.cost[i] == 0 && !(s.enabled & (1u << i)))
@@ -546,10 +547,17 @@ namespace BZROpenShim
                     const int rowY = 93 - 12 * i;
                     const int icon = s.iconClass[i];
                     if (icon >= 0 && icon < 5)
-                        DrawArt(f, static_cast<Art>(kWeaponAny + icon), f.X(115), f.Y(rowY - 27),
-                                f.Sx(7), f.Sy(7), color, 0);
+                    {
+                        int x = f.X(115), y = f.Y(rowY - 27);
+                        IntroCockpit::PlaceWeaponRow(x, y);
+                        DrawArt(f, static_cast<Art>(kWeaponAny + icon), x, y, f.Sx(7), f.Sy(7), color, 0);
+                    }
                     if (s.name[i])
-                        DrawText(f, f.X(104), f.Y(rowY - 26), color, s.name[i]);
+                    {
+                        int x = f.X(104), y = f.Y(rowY - 26);
+                        IntroCockpit::PlaceWeaponRow(x, y);
+                        DrawText(f, x, y, color, s.name[i]);
+                    }
                 }
 
                 // Hull: title right-aligned at X0+35 and the bar, both in the
