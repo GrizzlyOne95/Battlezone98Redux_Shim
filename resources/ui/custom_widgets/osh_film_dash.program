@@ -20,6 +20,8 @@ fragment_program osh_film_dash_ps_SM4 hlsl
 		param_named_auto ambient ambient_light_colour
 		param_named_auto sun light_diffuse_colour 0
 		param_named_auto sunDir light_direction_view_space 0
+		param_named_auto time time_0_x 60
+		param_named lights float4 2.4 .55 1.3 3
 		param_named dashState float4 1 1 0 0
 		param_named dashRoll float4 0 0 0 1
 		param_named dashLight float4 1 0 0 0
@@ -49,6 +51,8 @@ fragment_program osh_film_dash_ps_SM3 hlsl
 		param_named_auto ambient ambient_light_colour
 		param_named_auto sun light_diffuse_colour 0
 		param_named_auto sunDir light_direction_view_space 0
+		param_named_auto time time_0_x 60
+		param_named lights float4 2.4 .55 1.3 3
 		param_named dashState float4 1 1 0 0
 		param_named dashRoll float4 0 0 0 1
 		param_named dashLight float4 1 0 0 0

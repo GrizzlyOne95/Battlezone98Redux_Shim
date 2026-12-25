@@ -38,6 +38,10 @@ sets how a session starts. Visual only, so it also works in multiplayer.
 - `osh_film_dash_d` holds the film's own colours and light on the modelled relief, `_e` what lights itself, `_n` the baked
   normals and gloss (DXT5: alpha = slope right, green = slope down, red = gloss). The shader uses `_n` only for what the
   mission's sun changes: its glint, and the shading of the relief against the smooth form.
+- The bars' outlines are curved as in the film, and the fill line follows the curved top (`sag` in the shader).
+- The lights along the top are animated in the shader (steady in the film): a pulse runs along the green lamps, the
+  yellow ones blink, the red ones swell. `lights` in `osh_film_dash.program` sets seconds per run, resting level, peak
+  level and seconds per swell; both times must divide 60. Resting = peak = 1 keeps the green lamps steady.
 - The dash is drawn for the main view only (`kMainViewFlags`), so the target camera's inset does not show it, and Photo
   Mode puts it away.
 

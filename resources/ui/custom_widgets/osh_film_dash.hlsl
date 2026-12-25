@@ -89,8 +89,31 @@ float4 relief(float4 sheet, float3 at, float3 n, float2 uv, float3 l)
     return float4((gloss * (.25 + 2.2 * gloss) * pow(saturate(dot(m, h)), wide) * step(0, dot(n, l))).xxx, saturate(dot(m, l)) - saturate(dot(n, l)));
 }
 
+// The lights along the top, by film position: a pulse runs along the five green lamps and leaves a tail, the yellow
+// lights each blink to their own beat, the red ones swell in turn. rgb = what to multiply the picture by.
+// lights = seconds per run, a green lamp's level at rest, its peak, seconds per red swell; both times must divide 60 (time_0_x).
+float green(float i, float time, float4 lights) { float d = frac(time / lights.x) * 7.5 - 1 - i; return lerp(lights.y, lights.z, d < 0 ? saturate(1 + d * 1.6) : exp(-1.3 * d)); }
+float red(float i, float time, float4 lights) { return .85 + .35 * sin(6.2831853 * (time / lights.w + i * .16)); }
+float chance(float n) { return frac(sin(n * 12.9898) * 437.585); }
+float yellow(float i, float time)
+{
+    float t = time * (1.4 + .5 * chance(i + 3)) + i * .37, n = floor(t), k = smoothstep(0, .12, t - n);
+    return lerp(.3, 1.15, lerp(step(.38, chance(n + i * 17)), step(.38, chance(n + 1 + i * 17)), k));
+}
+float3 panelLights(float2 q, float self, float time, float4 lights)
+{
+    float n = clamp(floor((q.x - 423.6) / 7.6), 0, 4), g = q.x < 362.5 ? 0 : q.x < 379.5 ? 1 : q.x < 396.5 ? 2 : q.x < 412.8 ? 3 : 4;
+    float inside = step(345, q.x) * step(q.x, 462.5) * step(500, q.y) * step(q.y, 521) * step(.2, self);
+    float own = q.x < 424.5 ? green(g, time, lights) : q.y < 511 ? yellow(n, time) : red(n, time, lights);
+    // what they throw on the metal around them, as a change from their average
+    float x = (q.x - 354) / 16.6, y = (q.y - 516) / 11, a = clamp(floor(x), 0, 3), fall = exp(-y * y) * (1 - self);
+    float pool = lerp(green(a, time, lights), green(a + 1, time, lights), smoothstep(0, 1, saturate(x - a))) - lerp(lights.y, lights.z, .27);
+    float2 far = float2(max(max(345 - q.x, q.x - 428), 0), max(max(428 - q.x, q.x - 462), 0)) / 14; far = exp(-far * far) * fall;
+    return lerp(1 + pool * far.x * float3(.15, .8, .12) + (red(n, time, lights) - .85) * far.y * float3(.8, .12, .1), own, inside);
+}
+
 float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), TEX(bumps, 3), uniform float4 dashState, uniform float4 dashRoll, uniform float4 dashLight,
-               uniform float4 ambient, uniform float4 sun, uniform float4 sunDir, uniform float glow) : OUT
+               uniform float4 ambient, uniform float4 sun, uniform float4 sunDir, uniform float time, uniform float4 lights, uniform float glow) : OUT
 {
     float part = i.at.w; float2 q = film(i.at.xyz);
     float3 lum = float3(.299, .587, .114);
@@ -98,6 +121,7 @@ float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), TEX(bumps, 3),
     float3 c = toLinear(T(atlas, i.uv).rgb); float self = T(shine, i.uv).r; float4 sheet = T(bumps, i.uv);
     float3 l = float3(sunDir.x, -sunDir.y, sunDir.z); l = dot(l, l) > .01 ? normalize(l) : float3(0, 1, 0);      // towards the sun, in the dash's own axes
     float4 rel = relief(sheet, i.at.xyz, i.n, i.uv, l);
+    if (part < .5) c *= panelLights(q, self, time, lights);
     float3 lit = 0;
     if (part < 2.5)
     {
@@ -124,10 +148,13 @@ float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), TEX(bumps, 3),
     }
     else
     {
-        float cold = part > 4.5; float2 h = cold ? float2(547, 625) : float2(546, 626); float t = (q.y - h.x) / (h.y - h.x);
+        float cold = part > 4.5; float x = cold ? max(q.x - 535, 0) / 23 : (367.8 - q.x) / 49;
+        float sag = cold ? 3.5 * x * x : 8.5 * x * x;      // the bars' top edges are curved: how far this one is above its lowest point here
+        float2 h = cold ? float2(547, 625) : float2(546, 626); float t = (q.y + (cold ? sag : 0) - h.x) / (h.y - h.x);
         float3 hot = ramp(t, float3(.157, .882, .588), float3(.078, 1, .275), float3(.8, .98, .25), float3(.98, .6, .15), float3(.843, .059, .031), float4(.18, .45, .7, 0));
         float3 ice = ramp(t, float3(.373, .667, .882), float3(.588, .882, .98), float3(.667, 1, .992), float3(.7, .99, 1), float3(.725, .98, 1), float4(.2, .45, .7, 0));
-        float full = saturate(cold ? dashState.y : dashState.x), on = smoothstep(-.008, .008, t - (1 - full));
+        float full = saturate(cold ? dashState.y : dashState.x), level = cold ? (q.y - 554.5 + sag) / (68.1 + sag) : (q.y - 550.3 + sag) / (77.3 + sag);      // the fill follows the curve and flattens on its way down
+        float on = smoothstep(-.008, .008, level - (1 - full) * 1.016 + .008);
         c = toLinear(cold ? ice : hot) * lerp(.035, 1, on); lit = c * on;
     }
     if (glow > .5) return float4(toScreen(lit) * .15, 1);      // the film's own colours already hold most of its glow
