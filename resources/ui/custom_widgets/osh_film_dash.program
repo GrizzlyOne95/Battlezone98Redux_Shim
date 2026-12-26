@@ -1,4 +1,4 @@
-// The 1998 intro film's cockpit dash (intro_cockpit.cpp). Written by BZ_IntroCockpit/pack.py
+// The 1998 intro film's cockpit dash (intro_cockpit.cpp). Written by tools/intro_cockpit/pack.py
 vertex_program osh_film_dash_vs_SM4 hlsl
 {
 	source osh_film_dash.hlsl

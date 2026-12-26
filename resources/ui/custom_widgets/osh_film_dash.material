@@ -1,4 +1,4 @@
-// The 1998 intro film's cockpit dash. Written by BZ_IntroCockpit/pack.py
+// The 1998 intro film's cockpit dash. Written by tools/intro_cockpit/pack.py
 material osh_film_dash
 {
 	receive_shadows off
