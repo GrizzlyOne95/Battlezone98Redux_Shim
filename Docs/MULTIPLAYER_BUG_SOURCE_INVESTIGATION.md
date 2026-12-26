@@ -510,7 +510,7 @@ Host-authoritative: host calls `AiMission::End` locally **and** `Send("succeed",
 |---|---|---|
 | Normal weapon / vehicle destruction | `GameObject::DamageAlloc → DistributedObject::RecordDeath(team) → NetPlayer::RecordDeath → kills++ + SendKill (if killer != self)` | both local and via `HandleKill` on remote |
 | Remote sniper kill | `SendSnipe(shooter, victim) @004de74f` → DP send `0x736e sn + victimId + shooterTeam` → remote `HandleSnipe @004df3ba` → `RecordDeath` → `KillMessage` → score | remote peer scores correctly |
-| Host sniper kill | **Same `SendSnipe` is called, but local `RecordDeath` is inside `HandleSnipe` only**, not on the sending path. The sender does `Send(...)` and returns; it does **not** also call `HandleSnipe` locally. If victim is **local to host** (host shoots a locally-owned building/AI), `DistributedObject::GetGameObject(victimId)` on the *host* returns a local object, but the host never runs `HandleSnipe`’s `RecordDeath` — the host’s score stays stale while remotes’ scores update via their `HandleSnipe`. | missing |
+| Host sniper kill | `SniperShell::Hit` calls `SendSnipe` only when the victim is remote. For a victim the shooter's machine owns, its `IsLocal` branch only sets shell flags, so nothing is sent and no peer runs `HandleSnipe` or `RecordDeath`. | missing |
 
 ### Side-by-side (1.5)
 
@@ -521,14 +521,15 @@ Remote sniper kill (A shoots B where B is remote to A):
   A: (does NOT locally increment kills for this kill; A’s kill is counted when B’s HandleKill propagates? Actually RecordDeath’s SendKill path sends to killer’s owner. For sniper, HandleSnipe’s RecordDeath will SendKill to shooter’s team owner. If A is host and shooter, A is also shooterTeam owner, so A should have incremented locally via Increment_Player_Kills inside RecordDeath. But HandleSnipe is only on B.)
 
 Host sniper kill (Host H shoots V where V is local to H):
-  H: SendSnipe(H,V) → Send to V.owner (= H’s own id? victim is local, so GetPlayerID(victim)=H’s team’s playerId? But code checks if uVar1 !=0 then Send to that id — victim’s owner is H, so Send would be to self? In practice uVar1 = GetPlayerID(victim’s DistributedObject) = H’s own playerId, but then Send to self is a no-op in DP? Or victim is a building with no owner? Then SendSnipe grabs victim’s DistributedObject.GetPlayerID → returns 0xfa01 for neutral buildings → Send not executed at all (guard uVar1!=0 fails). Therefore host’s kill is NEVER broadcast and NEVER locally RecordDeath.)
+  H: IsRemote(V) is false → SendSnipe is never called
+  H: IsLocal(V) is true → shell flags only; no HandleSnipe, RecordDeath or KillMessage on any peer
 ```
 
-The deeper issue: `SendSnipe`’s destination is `GetPlayerID(victim)`, i.e., **victim’s owner**, not “all peers”. For team-owned craft the victim’s owner is the victim’s player. For host-owned AI/buildings the owner is host (or neutral `0xfa01` → send suppressed). So host shooting its own AI-owned victim results in either a self-send (loopback not processed as `HandleSnipe` on self) or no send at all. Remote’s identical shot sends to victim’s owner (host) and host’s `HandleSnipe` *does* fire, so remote’s kill is counted on host via `HandleSnipe` but host’s own kill has no local `HandleSnipe` invocation.
+`SendSnipe` goes to the victim's owner only. A snipe of another machine's craft is therefore scored by that owner in `HandleSnipe`, while a snipe of the shooter's own craft never reaches that code. A guest sniping a guest-owned craft has the same defect.
 
 ### Before-collapse point
 
-Identity collapses at `NetPlayer::RecordDeath(teamId victim, teamId killer)` (`@004e0cc5`) — both paths call it, but host sniper path never reaches it locally. The bug is before that: `SendSnipe` not paired with a local `HandleSnipe`/`RecordDeath`, and `SendSnipe` suppressed for neutral victims.
+Identity collapses at `NetPlayer::RecordDeath(teamId victim, teamId killer)` (`@004e0cc5`) — both paths call it, but host sniper path never reaches it locally. The bug is before that: `SniperShell::Hit` has no scoring step for a local victim.
 
 ### Fix boundary
 
@@ -536,7 +537,7 @@ Make sniper kills follow the same “reliable local + replicated” pattern as n
 
 ### Redux 2.2.301 check and fix (`[Fixes] SniperKillCredit`)
 
-Checked against the shipping GOG exe. One correction to the table above: Redux `SniperShell::Hit` (0x005D6E00) does not call `SendSnipe` for a local victim. It calls it only after `IsRemote` (call at 0x005D6FA3, `SendSnipe` call at 0x005D6FE9). The `IsLocal` branch (call at 0x005D6FF7) sets shell flags 2 and 0x200 and nothing else. `Hit` only runs on the shell owner's machine in a network game (`shell+0x7C == myPlayerID`, 0x005D6E25..0x005D6E38), so for a local victim no peer ever reaches `HandleSnipe` (0x00573AE0) or `RecordDeath`.
+Checked against the shipping GOG exe, and again against 1.5: both behave the same way. (Earlier versions of this section said 1.5 calls `SendSnipe` for a local victim; it does not.) Redux `SniperShell::Hit` (0x005D6E00) calls `SendSnipe` only after `IsRemote` (call at 0x005D6FA3, `SendSnipe` call at 0x005D6FE9). The `IsLocal` branch (call at 0x005D6FF7) sets shell flags 2 and 0x200 and nothing else. `Hit` only runs on the shell owner's machine in a network game (`shell+0x7C == myPlayerID`, 0x005D6E25..0x005D6E38), so for a local victim no peer ever reaches `HandleSnipe` (0x00573AE0) or `RecordDeath`.
 
 `src/patches/sniper_kill_credit.cpp` redirects the `IsLocal` call. For a local victim in a network game it does what `HandleSnipe` does (0x00573B3E..0x00573B96): test and set record flag 4, `NetPlayer::RecordDeath(victimTeam, shooterTeam)`, then `KillMessage(victimTeam, shooterTeam, 'S', victim == userObject)`. Exactly one peer credits: the victim owner, who is also the shooter here. Single player has no kill scoring path and is unchanged.
 
