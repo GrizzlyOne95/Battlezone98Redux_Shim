@@ -19,10 +19,16 @@ namespace
         Check(DishOnScreen(0, 1080).radius == 0 && DishOnScreen(1920, -1).radius == 0, "no picture, no dish");
     }
 
+    void TestNotice()
+    {
+        Check(std::abs(NoticeBottomOnScreen(900) - 635) <= 1, "messages end above the brow at 900p");
+        Check(NoticeBottomOnScreen(0) == 0, "no picture, no limit");
+    }
+
     void TestWeaponList()
     {
         const auto place = ListOnScreen(1600, 900);
-        Check(std::abs(place.left - 1134) <= 1 && std::abs(place.middle - 694) <= 1, "list place at 900p");
+        Check(std::abs(place.left - 1118) <= 1 && std::abs(place.middle - 700) <= 1, "list place at 900p");
         WeaponList list;
         const auto draw = [&](const ListPlace* to, int rows) {
             int firstX = 0, firstY = 0, lastY = 0;
@@ -182,7 +188,7 @@ namespace
 
 int main()
 {
-    TestDish(); TestFraction();
+    TestDish(); TestFraction(); TestNotice();
     TestWeaponList(); TestBall(); TestIntoCraft(); TestRates(); TestStatic(); TestWarnings(); TestHiddenParts(); TestKey();
     if (OpenShimTest::FailureCount() != 0)
     {

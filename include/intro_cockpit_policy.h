@@ -29,9 +29,18 @@ namespace BZROpenShim::IntroCockpitPolicy
                  static_cast<int>(std::lround(kDishRadius * scale)) };
     }
 
+    // On-screen messages end here, above the brow and its wiring, so they do
+    // not cover the dash's screen.
+    constexpr double kNoticeBottomV = 473.0;
+    inline int NoticeBottomOnScreen(int height) noexcept
+    {
+        if (height <= 0) return 0;
+        return static_cast<int>(std::lround(height * 0.5 + (kNoticeBottomV - kFilmCentreV) * height * 0.5 / kFilmHalfHeight));
+    }
+
     // The weapon list sits between the right pod's four rings, as in the 1998
     // beta: its left edge, and the middle of its rows' top edges.
-    constexpr double kListU = 681.0, kListV = 515.0;
+    constexpr double kListU = 669.7, kListV = 518.7;
     struct ListPlace { int left = 0, middle = 0; };
     inline ListPlace ListOnScreen(int width, int height) noexcept
     {

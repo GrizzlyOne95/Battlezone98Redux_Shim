@@ -32,6 +32,9 @@ namespace BZROpenShim::IntroCockpit
 
     // Moves the radar projection onto the dish, after the stock layout
     // builder ran. False (nothing written) while the dash is not up.
+    // Lowest row for an on-screen message in a picture this high; 0 while the
+    // dash is down (no limit).
+    int NoticeBottom(int height) noexcept;
     bool PlaceRadar(int& centreX, int& centreY, int& radius, int width, int height) noexcept;
 
     // The weapon list draw starts a new frame / puts one of its icons or names.
