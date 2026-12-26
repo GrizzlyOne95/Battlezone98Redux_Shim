@@ -2508,6 +2508,14 @@ MultiplayerFlags = 1
 ; LegacyMissionTimer = 1 turns the whole legacy HUD on. A LegacyHud key wins.
 ; Default: 0.
 LegacyHud = 0
+; The cockpit of Battlezone's 1998 intro film in every craft: hull on the left
+; bar, ammo on the right, scrap and pilots on the screen, the live radar on the
+; dish. Ctrl+\ switches it in play; this is how each session starts. The stock
+; hull, ammo, scrap and pilot readouts step aside while it is up. Display only.
+IntroFilmCockpit = 0
+; Hide the weapon list while that cockpit is up, for the film's empty view. The
+; reticle stays. Display only.
+IntroFilmCleanView = 0
 
 ; RadarSizeScale: cockpit radar size as a multiple of stock (0.25 - 4.0).
 ; The projection is re-anchored to the backdrop at any scale so the radar mesh

@@ -12,6 +12,7 @@
 #include "hud_palette.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "intro_cockpit.h"
 #include "modern_rts_ai.h"
 #include "engine_globals.h"
 #include "game_state.h"
@@ -429,6 +430,13 @@ namespace BZROpenShim
             }
             g_ScrapPilotHudLegacyLayoutEnabled = g_LegacyHudEnabled;
             g_LegacyMissionTimerEnabled = g_LegacyHudEnabled;
+
+            value = false;
+            TryGetUserConfigBool(kUserConfigDisplaySection, "IntroFilmCockpit", value);
+            bool cleanView = false;
+            TryGetUserConfigBool(kUserConfigDisplaySection, "IntroFilmCleanView", cleanView);
+            IntroCockpit::Configure(value, cleanView);
+            value = true;
 
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;

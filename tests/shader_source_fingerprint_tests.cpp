@@ -70,6 +70,13 @@ int main()
     WriteFile(root / "addon" / "ISDF Chronicles" / ".git" / "objects" / "stale.hlsl", "x");
     Check(Compute(roots) == withProgram, "dot-directories such as .git are not scanned");
 
+    const fs::path ui = root / "openshim" / "ui" / "osh_film_dash.hlsl";
+    WriteFile(ui, "float4 main() : COLOR { return 0; }\n");
+    const uint64_t withUi = Compute(roots);
+    Check(withUi != withProgram, "OpenShim HUD shaders are scanned");
+    Touch(ui);
+    Check(Compute(roots) != withUi, "redeploying an OpenShim HUD shader changes the fingerprint");
+
     fs::remove_all(base, ec);
     if (g_Failures == 0)
         std::printf("shader_source_fingerprint_tests: all passed\n");

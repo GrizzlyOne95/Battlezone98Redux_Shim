@@ -1055,6 +1055,10 @@ openshim_add_test(hud_visibility_policy_tests STD 20 SOURCES
     hud_visibility_policy_tests.cpp
 )
 
+openshim_add_test(intro_cockpit_policy_tests STD 20 SOURCES
+    intro_cockpit_policy_tests.cpp
+)
+
 openshim_add_test(photo_mode_tests STD 20 SOURCES
     photo_mode_tests.cpp
 )

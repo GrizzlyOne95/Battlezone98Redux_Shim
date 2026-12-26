@@ -111,6 +111,7 @@ Key = first cell of the row up to its first ` (`.
 | Render-sync vtable guard | smoke:mission |
 | Failed-mesh retry limit | smoke:mission |
 | Loading picture fallback | smoke:mission |
+| 1998 intro film cockpit | none:default off, drawn in the cockpit view only; tested with private missions (LIVE_TEST_LOG 2026-12-25) |
 | Satellite terrain style | none:default off, and the plan never enters satellite view |
 | Camera shake setting | features:mission |
 | Master volume and mono audio | features:mission |
