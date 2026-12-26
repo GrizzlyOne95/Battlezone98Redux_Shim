@@ -15,7 +15,7 @@
 namespace BZROpenShim::IntroCockpitPolicy
 {
     constexpr double kFilmHalfHeight = 317.5, kFilmCentreU = 445.0, kFilmCentreV = 342.5;
-    constexpr double kDishU = 147.0, kDishV = 552.0, kDishRadius = 126.0;
+    constexpr double kDishU = 147.0, kDishV = 554.0, kDishRadius = 135.0;    // the film's is 126 at v 552; ours is larger, for a larger radar
 
     struct RadarPlace { int x = 0, y = 0, radius = 0; };
 
