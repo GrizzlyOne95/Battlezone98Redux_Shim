@@ -115,6 +115,7 @@ HOOKS = [
     ("WalkerSimulate", "WalkerSimulate", [VT("WalkerVtable", 15)]),
     ("BuildingSimulate (TechBuilding)", "BuildingSimulate", [VT("BuildingVtable", 15)],
      "TechBuilding wraps only the plain Building copy; a techbuilding is a plain Building, and Artifact, Scrap and ScrapSilo keep the stock Simulate"),
+    ("BuildingClassCreate (TechBuilding)", "BuildingClassCreate", [VT("BuildingClassVtable", 1)]),
     ("ArmoryUpdateModeList (TechBuilding)", "ArmoryUpdateModeList", [VT("ArmoryVtable", 23)]),
     ("CraftPostSimulate", "CraftPostSimulate", [VT("WalkerVtable", 16)],
      "WalkerFreeHead wraps only the Walker copy; the other Craft classes keep the stock PostSimulate"),
