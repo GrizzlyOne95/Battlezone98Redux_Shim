@@ -13,7 +13,7 @@ namespace
     void TestDish()
     {
         const auto hd = DishOnScreen(1920, 1080);
-        Check(hd.x == 453 && hd.y == 896 && hd.radius == 214, "dish at 1080p");
+        Check(hd.x == 453 && hd.y == 900 && hd.radius == 230, "dish at 1080p");
         const auto wide = DishOnScreen(2560, 1080);
         Check(wide.x - 1280 == hd.x - 960 && wide.y == hd.y && wide.radius == hd.radius, "dish keeps its distance from the centre");
         Check(DishOnScreen(0, 1080).radius == 0 && DishOnScreen(1920, -1).radius == 0, "no picture, no dish");

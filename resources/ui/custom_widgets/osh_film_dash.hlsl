@@ -34,7 +34,7 @@ V dash_vs(float4 position : POSITION, float3 normal : NORMAL, float2 uv0 : TEXCO
 {
     V o; float3 p = position.xyz; o.n = normal;
     if (abs(uv1.x - 1.5) < 1) { p = BALL + turn(dashRoll, p - BALL); o.n = turn(dashRoll, normal); }
-    if (uv1.x > 5.5) { float s, c; sincos(AHEAD + dashView.x - (uv1.x - 6) * 1.5707963, s, c); p = (p + RIM + c * RIMR + s * RIMA) * .5; }      // half as far and half the size: the same picture, in front of the rim
+    if (uv1.x > 5.5) { float s, c; sincos(AHEAD + dashView.x - (uv1.x - 6) * 1.5707963, s, c); p = (p * .88 + RIM + c * 1.06 * RIMR + s * RIMA) * .5; }      // half as far and half the size: the same picture, in front of the rim
     o.at = float4(p, uv1.x); o.uv = uv0;
     o.pos = mul(projMat, float4(-p.x, p.y, -p.z, 1));
     o.pos.xy *= 1.6003345 / abs(projMat[1][1]);
@@ -123,8 +123,8 @@ float3 panelLights(float2 q, float self, float time, float4 lights, float2 warn)
 float noise(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.547); }
 float dishStatic(float2 q, float time)
 {
-    float2 d = (q - float2(147, 552)) / float2(126, 78); float n = fmod(floor(time * 15 + .01), 61), row = floor(q.y / 1.15), band = floor(q.y / 3.4);
-    float side = smoothstep(0, 42, 126 * sqrt(saturate(1 - d.y * d.y)) - abs(q.x - 147));
+    float2 d = (q - float2(147, 554)) / float2(135, 84); float n = fmod(floor(time * 15 + .01), 61), row = floor(q.y / 1.15), band = floor(q.y / 3.4);
+    float side = smoothstep(0, 42, 135 * sqrt(saturate(1 - d.y * d.y)) - abs(q.x - 147));
     float thin = pow(noise(float2(row, n)), 9), wide = .8 * pow(noise(float2(band, n + 7)), 16), haze = .1 * noise(float2(row, n + 19));
     return saturate(max(thin, wide) * (.55 + .6 * noise(float2(floor(q.x / 1.6), row + n * 3))) + haze) * side;
 }
