@@ -10,7 +10,7 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
 | left bar, green to red | hull |
 | right pale-blue bar | ammo |
 | screen: "Scrap:" and a number | scrap; pilots in the same style on its right half (not in the film) |
-| dish on the left | the stock radar, live |
+| dish on the left (7% wider than the film's, for a larger radar) | the stock radar, live |
 | white plates N E S W on the dish's rim | the compass |
 | static on the dish after heavy hits (film at 87 s) | a hit of 12% of the full hull or more |
 | red and yellow lights along the top (steady in the film) | red blink together below 25% hull, yellow below 15% ammo |
