@@ -4416,6 +4416,10 @@ namespace BZROpenShim
         // The stock value buttons' art. Stock's own highlight (optnon) is solid and
         // would hide the value written on these buttons, so pointing changes nothing.
         constexpr Shell::ButtonSkin kStockValueSkin = { "optnoff.png", "optnoff.png", "optnclick.png" };
+        // With the value beside the button, stock's own highlight can show.
+        constexpr Shell::ButtonSkin kStockPlainSkin = { "optnoff.png", "optnon.png", "optnclick.png" };
+        // From the right edge of a Graphics row's button to the panel's frame.
+        constexpr float kStockGraphicsValueWidth = 430.0f;
         static const char* const kStockAudioRows[] = { "Master Volume", "Subtitles", "Mono Audio" };
 
         struct StockAudioUi
@@ -4520,16 +4524,55 @@ namespace BZROpenShim
             return false;
         }
 
+        struct StockAntiAliasingUi
+        {
+            size_t row = 0;
+            size_t startIndex = 0; // the setting when a Graphics screen first showed it
+            bool startKnown = false;
+            void* value = nullptr;
+        };
+        static StockAntiAliasingUi g_StockAntiAliasingUi;
+
+        // The value alone, as the stock rows show theirs; the restart note only
+        // once the player has picked something this run is not using.
+        static void RefreshStockAntiAliasingRow()
+        {
+            const StockAntiAliasingUi& ui = g_StockAntiAliasingUi;
+            const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[ui.row];
+            const size_t current = GetShimSettingCurrentIndex(setting);
+            std::string text = ShimSettingValueLabel(setting, current);
+            if (current != ui.startIndex)
+                text += ShimText("openshim_ui:stock_after_restart", "  (after restart)");
+            SetInputBindingUiLabelTextFitted(ui.value, text.c_str(), kStockGraphicsValueWidth);
+        }
+
+        static void __cdecl OnStockAntiAliasingClicked()
+        {
+            CycleShimSetting(g_StockAntiAliasingUi.row);
+            g_ShimCategoryUi.status.clear(); // no OpenShim page is open to show it
+            RefreshStockAntiAliasingRow();
+        }
+
         // OpenShim's Anti-Aliasing writes Ogre.cfg's FSAA at every start unless
         // it is on Auto, so the stock FSAA row would be a dead control. A button
-        // showing OpenShim's value takes its place and opens the Video page.
+        // that steps through OpenShim's values takes its place, with the value to
+        // its right as on the other rows.
         static void ReplaceStockFsaaRow(void* overlay)
         {
             const size_t row = FindShimSettingByLabel("Anti-Aliasing");
             if (row >= kShimSettingsRegistryCount)
                 return;
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
-            if (GetShimSettingCurrentIndex(setting) == setting.defaultIndex) // Auto
+            StockAntiAliasingUi& ui = g_StockAntiAliasingUi;
+            const size_t current = GetShimSettingCurrentIndex(setting);
+            if (!ui.startKnown)
+            {
+                ui.startIndex = current;
+                ui.startKnown = true;
+            }
+            ui.row = row;
+            ui.value = nullptr;
+            if (current == setting.defaultIndex) // Auto
                 return;
             Shell::Rect rect = {};
             if (!HideStockFsaaValue(overlay, rect))
@@ -4537,10 +4580,11 @@ namespace BZROpenShim
                 Log(L"[SETTINGSUI] stock FSAA row not recognised; left as built\n");
                 return;
             }
-            void* const button = Shell::AddButton(overlay, overlay, "OpenShimGraphics_AntiAliasing", rect, "",
-                                                  kStockValueSkin, 1.0f, 0.0f, &OnStockGraphicsMoreClicked);
-            SetInputBindingUiButtonTextFitted(button, ShimRowValueText(row).c_str(), rect.w - 14.0f,
-                                              kInputBindingUiButtonTextScale);
+            Shell::AddButton(overlay, overlay, "OpenShimGraphics_AntiAliasing", rect, "", kStockPlainSkin, 1.0f, 0.0f,
+                             &OnStockAntiAliasingClicked);
+            ui.value = Shell::AddLabel(overlay, overlay, "OpenShimGraphics_AntiAliasingValue",
+                                       { rect.x + rect.w, rect.y + 7.0f, kStockGraphicsValueWidth, rect.h }, "");
+            RefreshStockAntiAliasingRow();
         }
 
         static void OnStockGraphicsBuilt(void* screen)

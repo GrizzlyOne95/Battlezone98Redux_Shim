@@ -1025,6 +1025,7 @@ openshim_ui:preview_attackers_1~1 attacker~1 attaquant~1 Angreifer~1 atacante~1 
 openshim_ui:preview_attackers_2~2 attackers~2 attaquants~2 Angreifer~2 atacantes~2 attaccanti~2 атакующих~2 atacantes
 openshim_ui:preview_attackers_3~3 attackers~3 attaquants~3 Angreifer~3 atacantes~3 attaccanti~3 атакующих~3 atacantes
 openshim_ui:preview_not_installed~Preview artwork is not installed.~Les visuels d'aperзu ne sont pas installйs.~Vorschaugrafik ist nicht installiert.~El grбfico de vista previa no estб instalado.~La grafica dell'anteprima non и installata.~Графика предпросмотра не установлена.~A arte de prйvia nгo estб instalada.
+openshim_ui:stock_after_restart~  (after restart)~  (aprиs redйmarrage)~  (nach Neustart)~  (tras reiniciar)~  (dopo il riavvio)~  (после перезапуска)~  (apуs reiniciar)
 openshim_ui:stock_more_graphics~More Graphics Options~Plus d'options graphiques~Weitere Grafikoptionen~Mбs opciones grбficas~Altre opzioni grafiche~Еще настройки графики~Mais opзхes grбficas
 openshim_ui:stock_more_play~More Gameplay Options~Plus d'options de jeu~Weitere Spieloptionen~Mбs opciones de juego~Altre opzioni di gioco~Еще настройки игры~Mais opзхes de jogo
 openshim_ui:bundle_failed~Troubleshooting bundle failed: %s~Йchec du lot de dйpannage : %s~Fehlerbericht-Paket fehlgeschlagen: %s~Error en el paquete de diagnуstico: %s~Pacchetto di risoluzione problemi non riuscito: %s~Не удалось собрать пакет диагностики: %s~Falha no pacote de diagnуstico: %s
