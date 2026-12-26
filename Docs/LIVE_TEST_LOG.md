@@ -1,13 +1,13 @@
 # Live test log
 
+**Closed: add no rows here.** New tests get their own file in
+`Docs/live_tests/`; its README has the steps and a template. When a bug listed
+below is fixed, still update its State here.
+
 What has been tested in the running game, what those tests found, and what
 each one did not cover. `Docs/LIVE_TEST_BACKLOG.md` lists what still needs a
 test. Started 2026-12-16 from the PRs merged since 2026-12-14; older tests are
 in their PRs and in `Docs/ACTIVE_PATCHES.md`.
-
-**After every live test:** add a row here (newest first), update or delete the
-backlog row, and correct the status in `Docs/ACTIVE_PATCHES.md`. Say what was
-not covered. A failed test gets a row too.
 
 Unless a row says otherwise: GOG 2.2.301, single player, DX11, game window in
 the background. Test missions are in `reverse_engineering/test_missions/`.
