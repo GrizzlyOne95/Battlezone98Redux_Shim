@@ -7365,6 +7365,18 @@
       "identity": "RTTI .?AVBuilding@@ primary vtable (plain i76building objects). Slot 15 (+0x3C, 0x0087666C) holds Building::Simulate 0x0047FCB0; the same function sits in slot 15 of the Artifact, Scrap and ScrapSilo vtables, which TechBuilding leaves stock (a techbuilding is a plain Building). TechBuilding wraps slot 15 after checking the RTTI name and the stock pointer."
     },
     {
+      "name": "BuildingClassVtable",
+      "address": "0x008766EC",
+      "kind": "data",
+      "identity": "RTTI .?AVBuildingClass@@ vtable (class ctor 0x0047FF00). Slot 1 (+0x04, 0x008766F0) holds the object create 0x00480080, its only reference; slot 2 holds BuildClass 0x00480110. TechBuilding swaps slot 1 to start SDF animation index 4."
+    },
+    {
+      "name": "BuildingClassCreate",
+      "address": "0x00480080",
+      "expected": "55 8B EC 6A FF 68 2B 75 84 00 64 A1",
+      "identity": "BuildingClass create(obj76) thiscall, ret 4: allocates 0x238 bytes and runs the Building ctor 0x0047E9C0. AnimBuildingClass's copy 0x0046DF80 allocates 0x240 and its ctor 0x0046DD90 also calls AnimObj_Start(obj+0xF4, 4, obj+0x238)."
+    },
+    {
       "name": "ArmoryUpdateModeList",
       "address": "0x00472780",
       "expected": "55 8B EC 83 EC 34 89 4D F4 8B 45 F4",

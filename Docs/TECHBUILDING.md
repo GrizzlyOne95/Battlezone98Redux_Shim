@@ -4,7 +4,7 @@ OpenShim modding enhancement (issue #1102). A tech building is a plain building 
 
 A team's tech building counts while it is alive. With `requirePower = 1` it also needs power: a live allied power plant whose power radius covers it, the same test the Comm Tower and gun towers use. Several tech buildings of the same ODF do not count twice for prerequisites, but pilot trickle from each one stacks.
 
-Nothing changes until a mod ships an ODF with `classLabel = "techbuilding"` or a `requireName` key, so there is no ini option. Network games: off (stock behaviour on every peer) unless the mission calls the SDK opt-in `OpenShimSetTechBuildingNetworkEnabled(TRUE)` or the host runs `[Multiplayer] LiftGatesWhenAllOpenShim = 1` with every peer on the same OpenShim build. Kill switch: environment variable `OPENSHIM_DISABLE_TECH_BUILDING=1`.
+Nothing changes until a mod ships an ODF with `classLabel = "techbuilding"` or a `requireName` key, so there is no ini option. Network games: off, except the idle animation (stock behaviour on every peer) unless the mission calls the SDK opt-in `OpenShimSetTechBuildingNetworkEnabled(TRUE)` or the host runs `[Multiplayer] LiftGatesWhenAllOpenShim = 1` with every peer on the same OpenShim build. Kill switch: environment variable `OPENSHIM_DISABLE_TECH_BUILDING=1`.
 
 ## Keys on the tech building
 
@@ -52,6 +52,10 @@ While the team has an active tech building with `upgradeFrom1 = X` / `upgradeTo1
 ## Pilot trickle
 
 Each active tech building with `pilotRate > 0` adds `pilotRate` pilots to its team every `pilotInterval` seconds while the team owns a barracks. The team's pilot maximum (from barracks `pilotHold` and the Recycler) still caps the total.
+
+## Idle animation
+
+If the building's SDF has animation index 4, it starts when the building is created, exactly as it does for `classLabel = "animbuilding"`: looping doors, a turning dish, blinking parts. Nothing to set in the ODF. Without index 4 the building stands still and `BZLogger.txt` gets one line per building created ("has no animation" or "is not in any animation"). The animation does not depend on power, and collision follows the moving parts. It is the one effect that also plays in network games without the opt-in above, as `animbuilding` does: every peer starts it when its own copy is created, so the phase can differ a little between players. A peer on an OpenShim older than this feature sees the building stand still.
 
 ## Examples
 

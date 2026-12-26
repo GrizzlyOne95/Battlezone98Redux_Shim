@@ -20,8 +20,11 @@
 //      type they ordered);
 //   3. adds pilotRate pilots every pilotInterval seconds of simulation while
 //      the team has a barracks (Building::Simulate, vtable slot 15).
+// A techbuilding whose SDF has animation index 4 plays it from creation, as
+// animbuilding does (BuildingClass create, class vtable slot 1).
 // Network games: stock behaviour unless the mission opts in
-// (OpenShimSetTechBuildingNetworkEnabled) or MpGateLiftActive().
+// (OpenShimSetTechBuildingNetworkEnabled) or MpGateLiftActive(). The
+// animation alone is not gated; see BuildingCreateHook.
 // Every address comes from scripts/patches.json; a missing row stands its
 // piece down (the classLabel itself needs the core rows).
 
@@ -88,12 +91,18 @@ namespace BZROpenShim
         // Vtable slots.
         constexpr size_t kSimulateSlot = 15;
         constexpr size_t kUpdateModeListSlot = 23;
+        constexpr size_t kClassCreateSlot = 1;
+
+        // The SDF animation index AnimBuilding starts in its constructor.
+        constexpr int kIdleAnimIndex = 4;
 
         constexpr ULONGLONG kRefreshIntervalMs = 250;
         constexpr DWORD kLogIntervalMs = 2000;
 
         using FnSimulate = void (__thiscall*)(void*, float);
         using FnUpdateModeList = void (__thiscall*)(void*);
+        using FnClassCreate = void* (__thiscall*)(void*, void*);
+        using FnAnimObjStart = int (__cdecl*)(void*, int, int*);
         using FnClosestPower = uint32_t (__cdecl*)(const float*, int, uint32_t);
         using FnScriptAddPilot = int (__cdecl*)(int, int);
         using FnAiPrereqRecompute = void (__cdecl*)(int);
@@ -116,6 +125,7 @@ namespace BZROpenShim
         bool g_SwapInstalled = false;
         bool g_TrickleBound = false;
         bool g_ArmoryHooked = false;
+        bool g_AnimHooked = false;
         bool g_StartBuildHooked = false;
         bool g_StartBuildTried = false;
         bool g_MpOwnershipBound = false;
@@ -134,6 +144,8 @@ namespace BZROpenShim
 
         FnSimulate g_OriginalBuildingSimulate = nullptr;
         FnUpdateModeList g_OriginalArmoryUpdateModeList = nullptr;
+        FnClassCreate g_OriginalBuildingCreate = nullptr;
+        FnAnimObjStart g_AnimStart = nullptr;
         FnClosestPower g_ClosestPower = nullptr;
         FnScriptAddPilot g_ScriptAddPilot = nullptr;
         FnAiPrereqRecompute g_OriginalAiRecompute = nullptr;
@@ -818,6 +830,35 @@ namespace BZROpenShim
                 SafeAddPilot(team, cfg.pilotRate);
         }
 
+        // The engine clears *handle first and returns -1 when the SDF has no such
+        // animation. The handle is dropped on purpose: AnimBuilding only stores
+        // its own (at +0x238, past the end of a plain Building), and the engine
+        // stops an object's animations when the object goes away.
+        void StartIdleAnim(void* obj76)
+        {
+            __try
+            {
+                int handle = -1;
+                g_AnimStart(obj76, kIdleAnimIndex, &handle);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        // BuildingClass vtable slot 1: builds the Building for obj76. Also runs
+        // when a save is loaded and for a network peer's copy. Not gated on
+        // Active(): that opens at a different time on each peer, and one peer
+        // starting the parts while another does not would split their collision.
+        // The stock animbuilding also plays on every peer.
+        void* __fastcall BuildingCreateHook(void* cls, void* /*edx*/, void* obj76)
+        {
+            void* const building = g_OriginalBuildingCreate(cls, obj76);
+            if (building && obj76 && IsTechClass(cls))
+                StartIdleAnim(obj76);
+            return building;
+        }
+
         void __fastcall ArmoryUpdateModeListHook(void* self, void* /*edx*/)
         {
             g_OriginalArmoryUpdateModeList(self);
@@ -1003,6 +1044,21 @@ namespace BZROpenShim
             isRemote = HookEngine::EngineAddress("DistributedObjectIsRemote");
             remoteCopy = HookEngine::EngineAddress("GameObjectSimulateRemoteCopy");
             g_MpOwnershipBound = isNet != 0 && isRemote != 0 && remoteCopy != 0;
+
+            // Idle animation.
+            uint32_t classVtable = 0, classCreate = 0, animStart = 0;
+            const HookEngine::EngineRow animRows[] = {
+                { "BuildingClassVtable", &classVtable },
+                { "BuildingClassCreate", &classCreate },
+                { "AnimObjStart", &animStart },
+            };
+            if (HookEngine::BindEngineRows("TechBuilding animation", animRows))
+            {
+                g_AnimStart = reinterpret_cast<FnAnimObjStart>(static_cast<uintptr_t>(animStart));
+                g_OriginalBuildingCreate = reinterpret_cast<FnClassCreate>(static_cast<uintptr_t>(classCreate));
+                g_AnimHooked = HookVtableSlot(classVtable, kClassCreateSlot, ".?AVBuildingClass@@", classCreate,
+                                              reinterpret_cast<void*>(&BuildingCreateHook));
+            }
 
             // Armory build menu grey.
             uint32_t armoryVtable = 0, armoryUpdate = 0;
@@ -1287,8 +1343,9 @@ namespace BZROpenShim
         InstallPieces();
         g_Installed = true;
         LogShimA(LogLevel::Info, kComponent,
-            "installed classLabel techbuilding: power=%d armoryMenu=%d aiGate=%d scriptBypass=%d swap=%d pilots=%d (StartBuild gate on first requireName)",
+            "installed classLabel techbuilding: power=%d armoryMenu=%d aiGate=%d scriptBypass=%d swap=%d pilots=%d anim=%d (StartBuild gate on first requireName)",
             g_PowerBound ? 1 : 0, g_ArmoryHooked ? 1 : 0, g_AiGateInstalled ? 1 : 0,
-            g_ScriptBypassInstalled ? 1 : 0, g_SwapInstalled ? 1 : 0, g_TrickleBound ? 1 : 0);
+            g_ScriptBypassInstalled ? 1 : 0, g_SwapInstalled ? 1 : 0, g_TrickleBound ? 1 : 0,
+            g_AnimHooked ? 1 : 0);
     }
 }
