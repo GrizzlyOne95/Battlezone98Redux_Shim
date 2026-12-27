@@ -552,6 +552,8 @@ namespace BZROpenShim::IntroCockpit
         return true;
     }
 
+    int NoticeBottom(int height) noexcept { return Showing() ? Policy::NoticeBottomOnScreen(height) : 0; }
+
     void BeginWeaponList() noexcept { Policy::NextListFrame(g_weaponList); }
 
     void PlaceWeaponRow(int& x, int& y) noexcept

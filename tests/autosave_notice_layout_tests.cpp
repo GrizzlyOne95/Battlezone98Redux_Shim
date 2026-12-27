@@ -23,6 +23,10 @@ int main()
     Check(ComputeLayout(800, 600, 300.0f, 20.0f, l), "wide text");
     Check((l.x2 - l.x1 + 1) >= 320, "panel grows to fit text");
 
+    // A limit lifts the panel above it; one below the usual place does nothing.
+    Check(ComputeLayout(1600, 900, 200.0f, 20.0f, l, 635) && l.y2 == 634, "panel ends above the limit");
+    Check(ComputeLayout(1600, 900, 200.0f, 20.0f, l, 890) && l.y2 == static_cast<int>(900 * 0.97f) - 1, "low limit changes nothing");
+
     // Unusable inputs are refused.
     Check(!ComputeLayout(0, 1080, 200.0f, 20.0f, l), "zero width refused");
     Check(!ComputeLayout(1920, 1080, 0.0f, 20.0f, l), "zero text width refused");
