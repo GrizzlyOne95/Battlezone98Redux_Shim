@@ -276,6 +276,65 @@ function BugWatchPoint(x, z, distance)
     return true
 end
 
+-- Snipe case (coopflow\scenarios\mpbugs-snipe.ps1): one stock sniper round at a
+-- time, fired from ahead of the cockpit so it does not depend on aim or keys.
+local snipe
+local SNIPE_HEIGHTS = {1.0, 1.4, 0.6, 1.8, 0.2, 2.2}
+local function serviceSnipe()
+    local s = snipe
+    if not s or not s.firing or GetTime() < s.nextAt then return end
+    if not IsValid(s.target) then s.firing, s.lost = false, true; return end
+    if not s.pilotGone and not IsAliveAndPilot(s.target) then
+        s.pilotGone, s.left = GetTime(), s.extra
+    end
+    if s.left <= 0 then s.firing = false; return end
+    local t = GetTransform(s.target)
+    local height = SNIPE_HEIGHTS[s.pilotGone and s.lastIndex or (s.shots % #SNIPE_HEIGHTS) + 1]
+    local from = SetVector(t.posit_x + t.front_x * 12 + t.up_x * height,
+        t.posit_y + t.front_y * 12 + t.up_y * height, t.posit_z + t.front_z * 12 + t.up_z * height)
+    exu.BuildOrdnance("snipe", BuildDirectionalMatrix(from, SetVector(-t.front_x, -t.front_y, -t.front_z)), s.shooter)
+    if not s.pilotGone then s.lastIndex = (s.shots % #SNIPE_HEIGHTS) + 1 end
+    s.shots, s.left, s.nextAt = s.shots + 1, s.left - 1, GetTime() + 0.6
+end
+
+-- CRCoop hides the stock kill messages; the Snipe case reads them from the log.
+function BugShowKillMessages()
+    exu.SetShowKillMessages(true)
+    return exu.GetShowKillMessages()
+end
+
+-- A crewed, unarmed witness-team tank owned by this peer.
+function BugPlaceSnipeVictim(x, z)
+    local h = exu.BuildSyncObject("avtank", WITNESS_TEAM, SetVector(x, 0, z))
+    assert(h and IsAlive(h), "victim failed to spawn")
+    SetIndependence(h, 0)
+    AddAmmo(h, -100000)
+    return {id = tostring(h), localHere = IsLocal(h), pilot = IsAliveAndPilot(h)}
+end
+
+-- This peer's player snipes the witness-team craft nearest (x, z), then puts
+-- `extra` more rounds into the empty hull.
+function BugSnipe(x, z, extra)
+    local best, near
+    for h in AllObjects() do
+        if IsCraft(h) and IsAliveAndPilot(h) and GetTeamNum(h) == WITNESS_TEAM then
+            local d = GetDistance(h, SetVector(x, 0, z))
+            if not near or d < near then best, near = h, d end
+        end
+    end
+    assert(best and near < 60, "no crewed victim near the site")
+    snipe = {target = best, shooter = GetPlayerHandle(), shots = 0, left = 18, extra = extra or 4,
+             nextAt = 0, firing = true}
+    return {id = tostring(best), localHere = IsLocal(best), remoteHere = IsRemote(best), distance = round(near)}
+end
+
+function BugSnipeState()
+    local s = snipe
+    return {time = GetTime(), firing = s.firing, shots = s.shots, pilotGone = s.pilotGone, lost = s.lost,
+            hullPresent = IsValid(s.target), crewed = IsAliveAndPilot(s.target), hullTeam = GetTeamNum(s.target),
+            shooterTeam = GetTeamNum(s.shooter), heightIndex = s.lastIndex}
+end
+
 function Start()
     M = {coopMissionStarted = false, updates = 0, simulationTime = 0, ended = nil, spawned = 0,
          launch = {}, fire = {}}
@@ -304,6 +363,7 @@ function Update()
     trackExplosives()
     serviceLaunches()
     serviceTurretAim()
+    serviceSnipe()
 end
 
 -- A later LockAllies call, which works on stock Redux too.
