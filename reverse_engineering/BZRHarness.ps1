@@ -1197,6 +1197,27 @@ if (-not $env:BZR_LAUNCH_LOCK_HELD) {
 # against a freeze, which by definition never runs a finally block.
 $script:BZROgreBackupName = 'ogre.cfg.bzrharness-backup'
 
+# A backup is only trusted if it is recent and, for ogre.cfg, not empty: a days
+# old orphan once replaced newer settings with stale or 0-byte files (#1921).
+function Test-BZRSettingsBackupUsable {
+    param([Parameter(Mandatory)][string]$Backup, [Parameter(Mandatory)][string]$Target)
+
+    $item = Get-Item -LiteralPath $Backup
+    $reason = $null
+    # CreationTime, not LastWriteTime: Copy-Item keeps the source's write time.
+    if ($item.Length -eq 0) { $reason = 'is empty' }
+    elseif ($item.CreationTime -lt (Get-Date).AddHours(-24)) { $reason = 'is more than a day old' }
+    if ($reason) {
+        Move-Item -LiteralPath $Backup -Destination "$Target.bzrharness-stale" -Force
+        Write-Warning "[BZRHarness] Not restoring ${Backup}: it $reason. Kept as $Target.bzrharness-stale."
+        return $false
+    }
+    if (Test-Path -LiteralPath $Target) {
+        Copy-Item -LiteralPath $Target -Destination "$Target.bzrharness-replaced" -Force
+    }
+    return $true
+}
+
 function Restore-BZROrphanedOgreConfig {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$GameRoot)
@@ -1206,6 +1227,7 @@ function Restore-BZROrphanedOgreConfig {
 
     $ogreConfig = Join-Path $GameRoot 'ogre.cfg'
     try {
+        if (-not (Test-BZRSettingsBackupUsable -Backup $backup -Target $ogreConfig)) { return $false }
         Copy-Item -LiteralPath $backup -Destination $ogreConfig -Force
         Remove-Item -LiteralPath $backup -Force
         Write-Warning ("[BZRHarness] Recovered ogre.cfg from $script:BZROgreBackupName -- " +
@@ -1248,6 +1270,7 @@ function Restore-BZROrphanedUserSettings {
         $backup = Join-Path $GameRoot "$name.bzrharness-backup"
         if (-not (Test-Path -LiteralPath $backup)) { continue }
         try {
+            if (-not (Test-BZRSettingsBackupUsable -Backup $backup -Target (Join-Path $GameRoot $name))) { continue }
             Copy-Item -LiteralPath $backup -Destination (Join-Path $GameRoot $name) -Force
             Remove-Item -LiteralPath $backup -Force
             Write-Warning "[BZRHarness] Recovered $name from its harness backup -- the previous run did not restore it."
