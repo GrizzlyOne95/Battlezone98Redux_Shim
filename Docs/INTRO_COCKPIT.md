@@ -50,7 +50,8 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
 - `osh_film_dash_d` holds the film's own colours and light on the modelled relief, `_e` what lights itself, `_n` the baked
   normals and gloss (DXT5: alpha = slope right, green = slope down, red = gloss). The shader uses `_n` only for what the
   mission's sun changes: its glint, and the shading of the relief against the smooth form.
-- The bars' outlines are curved as in the film, and the fill line follows the curved top (`sag` in the shader).
+- The bars' outlines are curved as in the film, and the fill line follows the curved top (`sag` in the shader). Their edges fade over about 1.5 pixels
+  (mesh u = distance from the edge), so they are smooth with anti-aliasing off.
 - The lights along the top are animated in the shader (steady in the film): a pulse runs along the green lamps, the
   yellow ones blink, the red ones swell, and `alarm` takes over for the two warnings (2.5 a second). `lights` in `osh_film_dash.program` sets seconds per run, resting level, peak
   level and seconds per swell; both times must divide 60. Resting = peak = 1 keeps the green lamps steady.

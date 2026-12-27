@@ -24,6 +24,7 @@ Run everything from this folder, in this order. `blender` stands for Blender 5.2
 | Atlas, part map | `blender -b dash.blend -P charts.py`, then `-P ids.py` | `out/atlas.json`, `out/ids.npy`, `sp/dash_*.fbx` |
 | Drawn detail | `python masks.py` | `sp/m_*.png`, `sp/height.npy` |
 | Painter | `bash dash.sh bake`, `bash dash.sh paint` | `sp/bake/`, `sp/ex/` (refuses to run over another project; closes its own) |
+| Console foot | `python extend.py` | the console's bottom rows in `sp/`, copied from its hidden metal. Only for a Painter output older than the longer console; a fresh bake does not need it |
 | Normals and gloss | `blender -b -P rd16.py`, `python nrm.py` | `tex/dash_n*.png` |
 | Light, film colours, export, pack | `bash art.sh` | `game/osh_film_*`, `out/vs_a.png` and `vs_b.png` (film above, dash below) |
 
@@ -44,5 +45,6 @@ Colour rule (`paint.py`): final colour = the film's colour, smoothed, times the 
 ## Good to know
 
 - The dish is 135 x 84 at (147, 554); the film's is 126 x 78. The same numbers are in `dash.py`, `masks.py`, `include/intro_cockpit_policy.h` and the static in `osh_film_dash.hlsl`. Change them together.
+- The bars' mesh carries the distance from their edge (`export.py`, u = film pixels / 8), and the shader fades the edge with it, so it stays smooth without anti-aliasing.
 - A rebuild gives the shipped mesh, glow, normals and lettering byte for byte (from the same Painter output). The colour texture differs by 0.06 of 255 on average: the first averaged film picture (`ref/dash_median.png`) used a frame list that was not kept, and Blender's render noise changes a few pixels each time.
-- Not in the film, invented: everything outside u 20..870, the bulkhead, all backs, screws and panel seams.
+- Not in the film, invented: everything outside u 20..870, the console below v 660, the bulkhead, all backs, screws and panel seams.

@@ -6,7 +6,11 @@ LIVE = {"screen": 3, "bar_heat": 4, "bar_cold": 5}; f = lambda v: f"{v:.6g}"; ro
 for o in sorted((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: o.name):
     me = o.evaluated_get(dg).to_mesh(); me.calc_loop_triangles(); M = o.matrix_world; P = np.array([M @ v.co for v in me.vertices]); u = 445 + F * P[:, 0] / P[:, 1]; v = 342.5 - F * P[:, 2] / P[:, 1]
     if o.name in own: q = G[own[o.name]]; x = q["x"] + np.clip((u - q["u0"]) * q["px"], 1.5, q["w"] - 1.5); y = q["y"] + np.clip((v - q["v0"]) * q["px"], 1.5, q["h"] - 1.5); tag = 1 if o.name == "ball" else 2 if o.name.startswith("port_") else 0
-    else: tag = LIVE[o.name]; x, y = np.full(len(P), 8.), np.full(len(P), 8.)
+    else:
+        tag = LIVE[o.name]; x, y = np.full(len(P), 8.), np.full(len(P), 8.)
+        if tag > 3:      # a bar's u = film pixels from its edge / 8: 0 on the outer outline, 3 on the inner one (dash.py RIM)
+            k = len(P) // 3; assert len(P) == 3 * k; d = np.hypot(u[2 * k:, None] - u[None, k:2 * k], v[2 * k:, None] - v[None, k:2 * k]).min(1); assert (abs(d - 3) < 1.6).all(), d
+            x = np.where(np.arange(len(P)) >= 2 * k, 3 / 8 * 4096, 0.)
     n = np.array([c.vector for c in me.corner_normals]); seen = {}
     for t in me.loop_triangles:
         c = []

@@ -178,7 +178,8 @@ float4 dash_ps(V i, TEX(atlas, 0), TEX(shine, 1), TEX(glyphs, 2), TEX(bumps, 3),
         float3 ice = ramp(t, float3(.373, .667, .882), float3(.588, .882, .98), float3(.667, 1, .992), float3(.7, .99, 1), float3(.725, .98, 1), float4(.2, .45, .7, 0));
         float full = saturate(cold ? dashState.y : dashState.x), level = cold ? (q.y - 554.5 + sag) / (68.1 + sag) : (q.y - 550.3 + sag) / (77.3 + sag);      // the fill follows the curve and flattens on its way down
         float on = smoothstep(-.008, .008, level - (1 - full) * 1.016 + .008);
-        c = toLinear(cold ? ice : hot) * lerp(.035, 1, on); lit = c * on;
+        float edge = i.uv.x * 8, soft = smoothstep(0, max(1.4, 1.5 * fwidth(edge)), edge);      // film pixels from the bar's outline: soft there, as in the film, instead of stair-stepped
+        c = toLinear(cold ? ice : hot) * lerp(.035, 1, on) * soft; lit = c * on;
     }
     if (glow > .5) return float4(toScreen(lit) * .15, 1);      // the film's own colours already hold most of its glow
     c = toScreen(c);
