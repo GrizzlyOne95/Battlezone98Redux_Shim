@@ -63,6 +63,50 @@ namespace BZROpenShim
         constexpr int kRowMetCount = 1000000;
         inline int RowCount(int count, bool lacksPilots) { return lacksPilots ? kRowMetCount : count; }
 
+        // Orders the engine still counts as under construction although nothing is
+        // coming. It never ends the count of a finished building, nor of an order
+        // whose producer died, so a destroyed factory would never be ordered again.
+        // An order is lost when a building of the type appeared, or when neither the
+        // live count nor the order count changed for this much game time. Buildings get
+        // longer: a Constructor may have a long way to the site.
+        constexpr uint64_t kLostOrderMs = 120000;
+        constexpr uint64_t kLostBuildingOrderMs = 240000;
+        struct OrderTrack
+        {
+            bool seen = false;
+            int count = 0;
+            int ordered = 0;
+            int lost = 0;
+            uint64_t sinceMs = 0;
+        };
+
+        inline int LostOrders(OrderTrack& t, bool building, int count, int ordered, uint64_t nowMs)
+        {
+            if (!t.seen || nowMs < t.sinceMs)
+            {
+                t = OrderTrack{};
+                t.seen = true;
+                t.sinceMs = nowMs;
+            }
+            else if (count != t.count || ordered != t.ordered)
+            {
+                if (building && count > t.count)
+                    t.lost += count - t.count;
+                t.sinceMs = nowMs;
+            }
+            else if (nowMs - t.sinceMs >= (building ? kLostBuildingOrderMs : kLostOrderMs))
+            {
+                t.lost = ordered;
+            }
+            t.count = count;
+            t.ordered = ordered;
+            if (t.lost > ordered)
+                t.lost = ordered;
+            if (t.lost < 0)
+                t.lost = 0;
+            return t.lost;
+        }
+
         inline Plan Compute(const int (&credit)[kAccounts], const Node* nodes, int nodeCount)
         {
             Plan plan;

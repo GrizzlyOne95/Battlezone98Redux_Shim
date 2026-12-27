@@ -73,6 +73,12 @@
 // the credit, and buys it once pilots are back. Pilots and costs are read through
 // the engine's own getters, the ones StartBuild compares. Buildings take no pilot
 // and are never gated.
+//
+// Lost orders (same switch and scope): a NUMBER_TO_HAVE row adds the team's "under
+// construction" count to the live count. That count is never ended for a finished
+// building or for an order whose producer died, so a destroyed factory looked as if
+// one were already on its way and was never replaced. The row count call subtracts
+// such orders (Policy::LostOrders); the engine's own counters are left as they are.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -84,6 +90,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdint>
+#include <unordered_map>
 
 namespace BZROpenShim
 {
@@ -127,6 +134,7 @@ namespace BZROpenShim
             constexpr uintptr_t kTeamScrap = 0x16C;      // xor 0x33333333 (FUN_005E10B0)
             constexpr uint32_t kTeamScrapXor = 0x33333333u;
             bool g_Installed = false;
+            bool g_GateComplete = false; // pilot gate, row redirect and lost orders all installed
             std::atomic<bool> g_MissionAllowsNetwork{ false };
 
             FnCostOfObject g_Cost = nullptr;
@@ -152,6 +160,9 @@ namespace BZROpenShim
             using FnTypeCount = int(__cdecl*)(unsigned type, int team);
             FnTypeCount g_TypeCount = nullptr;
             constexpr uint32_t kHaveRowCallOffset = 0xC; // row start -> E8 of the count call
+            uint32_t g_OrderCounts = 0;    // int* [16] by team, indexed by type; 0 = unavailable
+            uint32_t g_OrderAllocated = 0; // int [16], 1 while the team's table exists
+            std::unordered_map<uint32_t, Policy::OrderTrack> g_Orders; // (team << 16) | type
             int g_GateTeam = -1;         // team whose planner tick is running, else -1
             constexpr float kPilotLogSeconds = 60.0f;
             float g_PilotLogTime[kTeamCount] = {}; // game time of the last pilot line per team, 0 = none
@@ -169,7 +180,52 @@ namespace BZROpenShim
                     g_NoMoveLog[team] = Policy::NoMoveLog{};
                     g_PilotLogTime[team] = 0.0f;
                 }
+                g_Orders.clear();
                 g_GateTeam = -1;
+            }
+
+            // The engine's order count for a type, and whether it is a building.
+            bool ReadOrders(int team, unsigned type, int& ordered, bool& building)
+            {
+                __try
+                {
+                    const unsigned id = type & 0xFFFF;
+                    if (!g_OrderCounts || !g_OrderAllocated)
+                        return false;
+                    const int count = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_PrereqCount));
+                    const auto* table = *reinterpret_cast<const uint8_t* const*>(static_cast<uintptr_t>(g_PrereqTable));
+                    if (!table || count <= 0 || id >= static_cast<unsigned>(count))
+                        return false;
+                    if (reinterpret_cast<const int*>(static_cast<uintptr_t>(g_OrderAllocated))[team] != 1)
+                        return false;
+                    const int* orders = reinterpret_cast<const int* const*>(static_cast<uintptr_t>(g_OrderCounts))[team];
+                    if (!orders)
+                        return false;
+                    ordered = orders[id];
+                    building = table[id * kPrereqStride] == 1;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            int LostOrders(int team, unsigned type, int count)
+            {
+                int ordered = 0;
+                bool building = false;
+                if (!ReadOrders(team, type, ordered, building))
+                    return 0;
+                const float now = g_GameTime();
+                Policy::OrderTrack& track = g_Orders[(static_cast<uint32_t>(team) << 16) | (type & 0xFFFF)];
+                const int before = track.lost;
+                const int lost = Policy::LostOrders(track, building, count, ordered,
+                                                    now > 0.0f ? static_cast<uint64_t>(now * 1000.0f) : 0);
+                if (lost > before && !building)
+                    Log(L"[AICREDIT] team=%d type=%u: an order was lost (%d of %d); it can be ordered again\n",
+                        team, type & 0xFFFF, lost, ordered);
+                return lost;
             }
 
             // Pilots short for this build-list type. Anything that cannot be read, and
@@ -227,9 +283,13 @@ namespace BZROpenShim
             int __cdecl HaveRowCountHook(unsigned type, int team)
             {
                 const int count = g_TypeCount(type, team);
-                int need = 0, have = 0;
                 const int gate = g_GateTeam;
-                return Policy::RowCount(count, gate >= 0 && UnitLacksPilots(gate, type, need, have));
+                if (gate < 0)
+                    return count;
+                int need = 0, have = 0;
+                // Tracked on every call, so a change is not missed while pilots are short.
+                const int lost = LostOrders(gate, type, count);
+                return Policy::RowCount(count - lost, UnitLacksPilots(gate, type, need, have));
             }
 
             // Why an expired stall moved nothing (NoMoveLog reasons; 0 is reserved).
@@ -472,6 +532,10 @@ namespace BZROpenShim
                     { "AiTypeCount", &fnTypeCount },
                     { "AiBuildHaveRowCountCall", &haveRow },
                 };
+                const HookEngine::EngineRow orderRows[] = {
+                    { "AiConstructionCounts", &g_OrderCounts },
+                    { "AiConstructionAllocated", &g_OrderAllocated },
+                };
                 if (!HookEngine::BindEngineRows("AI stranded credit", rows))
                     return false;
                 if (!ExpectedBytesMatchAt(fnCost, kCostOfObjectPrologue, sizeof(kCostOfObjectPrologue)))
@@ -513,9 +577,14 @@ namespace BZROpenShim
                     else
                     {
                         g_TypeCount = reinterpret_cast<FnTypeCount>(fnTypeCount);
+                        const bool orders = HookEngine::BindEngineRows("AI lost orders", orderRows);
+                        if (!orders)
+                            g_OrderCounts = g_OrderAllocated = 0;
                         if (!RedirectCallTarget(haveRow + kHaveRowCallOffset, fnTypeCount,
                                                 reinterpret_cast<uintptr_t>(&HaveRowCountHook)))
                             Log(L"[AICREDIT] plan row call not redirected; a pilot-short unit still holds back lower rows\n");
+                        else
+                            g_GateComplete = orders;
                     }
                 }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),
@@ -534,13 +603,15 @@ namespace BZROpenShim
         // including one that joined mid-game, count from the same call.
         bool SetAiStrandedCreditNetworkAllowed(bool allowed)
         {
-            g_MissionAllowsNetwork.store(allowed, std::memory_order_release);
+            // A peer that is missing part of the fix would plan differently from the others.
+            const bool usable = g_Installed && g_GateComplete;
+            g_MissionAllowsNetwork.store(allowed && usable, std::memory_order_release);
             ResetAllClocks();
             Log(L"[AICREDIT] network-game opt-in %hs by the mission (ini=%hs installed=%hs)\n",
-                allowed ? "set" : "cleared", g_IniEnabled ? "on" : "off", g_Installed ? "yes" : "no");
+                allowed ? "set" : "cleared", g_IniEnabled ? "on" : "off", usable ? "yes" : g_Installed ? "partly" : "no");
             // Report a refusal (kill switch, byte mismatch, failed detour) so the mission can
             // see that this peer will not move credit, instead of desyncing silently.
-            return !allowed || g_Installed;
+            return !allowed || usable;
         }
 
         // Game thread (mission end seam / EXU reset); the planner tick runs on the

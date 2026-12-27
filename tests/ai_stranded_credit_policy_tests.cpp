@@ -195,6 +195,27 @@ namespace
         Check(!P::LacksPilots(1, 1), "exactly enough pilots: buys, as StartBuild does");
         Check(!P::LacksPilots(0, 0), "a unit without pilot cost is never held back");
         Check(!P::LacksPilots(0, -1), "no pilot cost, negative pool: still buys");
+        {
+            // Factory: ordered, deployed (the engine keeps ordered at 1), destroyed.
+            P::OrderTrack t;
+            Check(P::LostOrders(t, true, 0, 0, 1000) == 0, "nothing ordered");
+            Check(P::LostOrders(t, true, 0, 1, 2000) == 0, "an order on its way is not lost");
+            Check(P::LostOrders(t, true, 1, 1, 30000) == 1, "a finished building ends its order");
+            Check(P::LostOrders(t, true, 0, 1, 60000) == 1, "destroyed: the old order does not hide the loss");
+            Check(P::LostOrders(t, true, 0, 2, 61000) == 1, "the replacement is ordered once");
+            Check(P::LostOrders(t, true, 1, 2, 90000) == 2, "the replacement finished");
+            Check(P::LostOrders(t, true, 1, 1, 91000) == 1, "never more than the engine's count");
+        }
+        {
+            // Unit: the engine ends the count itself, unless the producer died.
+            P::OrderTrack t;
+            P::LostOrders(t, false, 0, 1, 1000);
+            Check(P::LostOrders(t, false, 1, 1, 5000) == 0, "a new unit does not end the next order");
+            Check(P::LostOrders(t, false, 1, 1, 5000 + P::kLostOrderMs - 1) == 0, "still waiting");
+            Check(P::LostOrders(t, false, 1, 1, 5000 + P::kLostOrderMs) == 1, "no change for too long: lost");
+            Check(P::LostOrders(t, false, 1, 0, 200000) == 0, "count ended by the engine");
+            Check(P::LostOrders(t, false, 1, 1, 100) == 0, "clock went back (new mission): start over");
+        }
         Check(P::RowCount(4, false) == 4, "with pilots a row keeps its real count");
         Check(P::RowCount(4, true) + 1 > 1000, "without pilots the row does not hold back the plan");
     }
