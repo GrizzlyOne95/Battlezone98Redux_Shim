@@ -61,5 +61,5 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
 
 - The film shows a 4:3 picture. The dash is extended to 21:9 and runs out of the picture at the bottom; at 32:9 the
   view beside it is open.
-- The model, its measurements against the film and the exporter are kept outside this repository, in
-  `BZ_IntroCockpit`.
+- The model, its measurements against the film and the exporter are in `tools/intro_cockpit` (see its README).
+  The film's pictures are not: `extract_film.py` cuts them from your own copy of the game.

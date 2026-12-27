@@ -1,0 +1,8 @@
+# Made by the scripts, or cut from the game's film: never committed
+*.blend*
+/ref/
+/out/
+/renders/
+/sp/
+/tex/
+/game/osh_film_*
