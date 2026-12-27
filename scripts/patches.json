@@ -10161,6 +10161,30 @@
       "identity": "GameObject sequence counter (.data, initial value 1) on GOG Redux 2.2.301. Read and incremented only by the constructor site GameObjectCtorSequenceAssign (0x004DA24F/0x004DA25B/0x004DA264), returned by FUN_004D9C80 (BZN save writes it as seq_count from FUN_004FD190) and set by FUN_004D9C90 (BZN load FUN_004FC490). handle_sequence_check.cpp reads it once per rendered frame; never written."
     },
     {
+      "name": "BuildingUpdateStoreHealthRatio",
+      "address": "0x0047FAB7",
+      "expected": "89 81 E8 01 00 00 8B 4D FC F3 0F 10 05",
+      "identity": "Inside Building::UnPackTempState (FUN_0047FAA0; slot 0x008766D4 of the Building vtable and the same slot of 20 building subclasses) on GOG Redux 2.2.301: mov [ecx+0x1E8],eax stores the received health ratio (object+0x200; ecx = object+0x18, eax = the ratio's bits), then ecx is reloaded from [ebp-4] and xmm0 from memory. Same function in BZ 1.5: Building::UnPackTempState 0x00482AD2. No branch lands inside the 6 bytes. remote_building_health.cpp replaces them with a call and a nop that also set current health (object+0x204) (#1924)."
+    },
+    {
+      "name": "BuildingFirstUpdateStoreHealthRatio",
+      "address": "0x0047FB27",
+      "expected": "89 81 E8 01 00 00 8B 4D FC F3 0F 10 05",
+      "identity": "Inside Building::UnPackPermState (FUN_0047FB10; slot 0x008766DC of the Building vtable and the same slot of 20 building subclasses) on GOG Redux 2.2.301: the same store as BuildingUpdateStoreHealthRatio with the same registers, in the update that creates the remote copy. Same function in BZ 1.5: Building::UnPackPermState 0x00482B10. No branch lands inside the 6 bytes. remote_building_health.cpp replaces them the same way (#1924)."
+    },
+    {
+      "name": "BuildingUnPackTempState",
+      "address": "0x0047FAA0",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 08 89 45 F8 8B 4D FC 8B 55 F8 8B 02",
+      "identity": "Building::UnPackTempState (FUN_0047FAA0) on GOG Redux 2.2.301, the function that holds BuildingUpdateStoreHealthRatio; slot +0x40 of the DistributedObject vtable (Building's is 0x00876694) in Building and 20 subclasses. remote_building_health.cpp compares that slot with this address to tell a remote building from a remote craft; never written."
+    },
+    {
+      "name": "RepairDepotCurrentHealthCall",
+      "address": "0x005B9720",
+      "expected": "E8 AB 64 EB FF D9 5D DC F3 0F 10 45 DC 8B 4D F8",
+      "identity": "RepairDepot::Simulate (0x005B9540) on GOG Redux 2.2.301: the only call of the current-health getter 0x0046FBD0 in it (thiscall, candidate object in ecx, float in ST0), compared with the maximum from 0x004624F0 to decide whether the object needs repair. remote_building_health.cpp redirects it so that another player's building keeps counting as full there (#1924)."
+    },
+    {
       "name": "AnchorRocketLinearDragCompare",
       "address": "0x0046D9C3",
       "expected": "F3 0F 10 85 70 FF FF FF 0F 2F 85 6C FF FF FF 76 76",
