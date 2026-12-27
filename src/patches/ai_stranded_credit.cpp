@@ -79,7 +79,12 @@
 // construction" count to the live count. That count is never ended for a finished
 // building or for an order whose producer died, so a destroyed factory looked as if
 // one were already on its way and was never replaced. The row count call subtracts
-// such orders (Policy::LostOrders); the engine's own counters are left as they are.
+// such orders (Policy::LostOrders) and leaves the order counters as they are.
+//
+// Lost buildings (skirmish AI teams only, same reason): the engine adds a building to
+// the AI's live count and never takes it out; only units are removed. The AI then
+// believes it still has the factory and also keeps planning units only that factory
+// builds. The building's destructor call now runs the engine's own removal first.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -162,6 +167,12 @@ namespace BZROpenShim
             using FnTypeCount = int(__cdecl*)(unsigned type, int team);
             FnTypeCount g_TypeCount = nullptr;
             constexpr uint32_t kHaveRowCallOffset = 0xC; // row start -> E8 of the count call
+            using FnTypeRemove = void(__cdecl*)(unsigned type, int team);
+            using FnAttachmentDtor = void(__fastcall*)(void* self, void* edx);
+            FnTypeRemove g_TypeRemove = nullptr;
+            FnAttachmentDtor g_BuildAttachmentDtor = nullptr;
+            uint32_t g_AiInitialised = 0;
+            constexpr uint32_t kDtorCallOffset = 0xA; // row start -> E8 of the destructor call
             uint32_t g_OrderCounts = 0;    // int* [16] by team, indexed by type; 0 = unavailable
             uint32_t g_OrderAllocated = 0; // int [16], 1 while the team's table exists
             std::unordered_map<uint32_t, Policy::OrderTrack> g_Orders; // (team << 16) | type
@@ -282,6 +293,43 @@ namespace BZROpenShim
 
             // Replaces the live-count call of the NUMBER_TO_HAVE row loop (cdecl, args
             // type and team, result in eax; the caller pops 8 bytes).
+            // Stock adds a building to the AI's live count when its attachment is
+            // created and never takes it out, so a destroyed factory still counts.
+            // Entry (AiBuildAttachmentDtorCall + 0xA): ecx = the attachment, no stack
+            // arguments; the original destructor runs afterwards.
+            bool ReadAttachment(const void* self, unsigned& type, int& team)
+            {
+                __try
+                {
+                    if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(g_AiInitialised)) != 1)
+                        return false;
+                    const auto* record = static_cast<const uint8_t*>(self) + 4;
+                    team = record[0];
+                    const auto* typeRecord = *reinterpret_cast<const uint16_t* const*>(record + 0x14);
+                    const int count = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_PrereqCount));
+                    if (team >= kTeamCount || !typeRecord || *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(g_PrereqTable)) == 0)
+                        return false;
+                    type = *typeRecord;
+                    return static_cast<int>(type) < count;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void __fastcall BuildingGoneHook(void* self, void* edx)
+            {
+                unsigned type = 0;
+                int team = 0;
+                if (self && ReadAttachment(self, type, team) && Skirmish::RunsAiTeam(team) && g_TypeCount(type, team) > 0)
+                {
+                    g_TypeRemove(type, team);
+                    Log(L"[AICREDIT] team=%d lost a building of type %u; %d left\n", team, type, g_TypeCount(type, team));
+                }
+                g_BuildAttachmentDtor(self, edx);
+            }
+
             int __cdecl HaveRowCountHook(unsigned type, int team)
             {
                 const int count = g_TypeCount(type, team);
@@ -581,6 +629,24 @@ namespace BZROpenShim
                         g_TypeCount = reinterpret_cast<FnTypeCount>(fnTypeCount);
                         if (!HookEngine::BindEngineRows("AI lost orders", orderRows))
                             g_OrderCounts = g_OrderAllocated = 0;
+                        uint32_t fnRemove = 0, fnDtor = 0, dtorCall = 0;
+                        const HookEngine::EngineRow goneRows[] = {
+                            { "AiGameInitialised", &g_AiInitialised },
+                            { "AiTypeRemove", &fnRemove },
+                            { "AiBuildAttachmentDtorCall", &dtorCall },
+                        };
+                        if (HookEngine::BindEngineRows("AI lost buildings", goneRows))
+                        {
+                            // The call's own target: the row guard pins its bytes, and
+                            // AIConstructionCounterRepair may already have detoured the entry.
+                            fnDtor = dtorCall + kDtorCallOffset + 5
+                                   + *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(dtorCall + kDtorCallOffset + 1));
+                            g_TypeRemove = reinterpret_cast<FnTypeRemove>(fnRemove);
+                            g_BuildAttachmentDtor = reinterpret_cast<FnAttachmentDtor>(fnDtor);
+                            if (!RedirectCallTarget(dtorCall + kDtorCallOffset, fnDtor,
+                                                    reinterpret_cast<uintptr_t>(&BuildingGoneHook)))
+                                Log(L"[AICREDIT] building destructor call not redirected; a destroyed building still counts\n");
+                        }
                         if (!RedirectCallTarget(haveRow + kHaveRowCallOffset, fnTypeCount,
                                                 reinterpret_cast<uintptr_t>(&HaveRowCountHook)))
                             Log(L"[AICREDIT] plan row call not redirected; a pilot-short unit still holds back lower rows\n");
