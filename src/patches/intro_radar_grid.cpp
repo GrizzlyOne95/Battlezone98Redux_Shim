@@ -21,6 +21,8 @@
 #include <cstring>
 #include <vector>
 
+namespace BZROpenShim::Hooks { bool IsSinglePlayerSession(); }
+
 namespace BZROpenShim::IntroRadarGrid
 {
     namespace
@@ -114,7 +116,8 @@ namespace BZROpenShim::IntroRadarGrid
 
     bool Draw(const void* grid, uint32_t argb)
     {
-        if (!grid || !Bound()) return false;
+        // It shows ground past the radar's range, which other players do not see: single player only.
+        if (!grid || !Hooks::IsSinglePlayerSession() || !Bound()) return false;
         const bool drawn = DrawGuarded(static_cast<const uint8_t*>(grid), argb);
         static int logged = -1;
         if (logged != static_cast<int>(drawn))

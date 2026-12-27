@@ -36,6 +36,7 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
   the radar's range, a tilted circle that leaves the far part of the dish empty. Ours is the same mesh (same lines, heights and projection), looked
   up to 1.9 ranges out and cut at the dish's edge. It is terrain only: contacts, their range and the cone are the stock ones.
   It runs inside the `HudPaletteGridCall` adapter; if the radar's own first grid line is not where ours would be, the stock grid is drawn.
+  In multiplayer the stock grid stays, because ours shows ground past the radar's range. The lines are kept up to 200 ms while the radar stands still.
 - `HudOwnership::DashRadar` gives the stock radar the film's look: a pale grey mesh (over the player's own mesh
   colour), round dots for vehicles (`HudRadarVehicleRectCall`; buildings stay square, own numbered units keep their
   letters), and no stock compass letters, because the dash turns its own plates (mesh parts 6..9, placed by the vertex
