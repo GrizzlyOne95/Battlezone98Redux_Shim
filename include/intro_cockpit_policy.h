@@ -17,6 +17,16 @@ namespace BZROpenShim::IntroCockpitPolicy
     constexpr double kFilmHalfHeight = 317.5, kFilmCentreU = 445.0, kFilmCentreV = 342.5;
     constexpr double kDishU = 147.0, kDishV = 554.0, kDishRadius = 135.0, kDishHalfHeight = 84.0;    // the film's is 126 at v 552; ours is larger, for a larger radar
 
+    // The view key's mode (CurrentViewMode, 1 = cockpit) stays put while a
+    // mission script runs the camera; only the camera's own view
+    // (View_Record.Current_View, 0 = cockpit, 5 = scripted) changes then. The
+    // camera reads 0 with the cockpit switched off too, so both must agree.
+    constexpr int kCockpitKeyMode = 1, kCockpitCamera = 0;
+    constexpr bool InCockpitView(int keyMode, int camera) noexcept
+    {
+        return keyMode == kCockpitKeyMode && camera == kCockpitCamera;
+    }
+
     struct RadarPlace { int x = 0, y = 0, radius = 0; };
 
     // The dish's place in a width x height picture. radius 0: no picture yet.
