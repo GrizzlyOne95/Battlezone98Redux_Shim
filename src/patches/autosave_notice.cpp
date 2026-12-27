@@ -29,6 +29,7 @@
 #include "autosave_notice.h"
 #include "autosave_notice_layout.h"
 #include "hud_gauge_overlay.h"
+#include "intro_cockpit.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -96,7 +97,8 @@ namespace BZROpenShim::AutoSaveNotice
                 return false;
             }
             Layout layout;
-            if (!ComputeLayout(frame.viewW, frame.viewH, textW, textH, layout))
+            if (!ComputeLayout(frame.viewW, frame.viewH, textW, textH, layout,
+                               IntroCockpit::NoticeBottom(frame.viewH)))
                 return true;
             if (!HudGaugeOverlay::DrawPanelText(frame, layout.x1, layout.y1, layout.x2, layout.y2,
                                                 kPanelColor, layout.textCentreX, layout.textTop,
