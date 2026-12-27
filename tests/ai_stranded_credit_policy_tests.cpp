@@ -204,7 +204,17 @@ namespace
             Check(P::LostOrders(t, true, 0, 1, 60000) == 1, "destroyed: the old order does not hide the loss");
             Check(P::LostOrders(t, true, 0, 2, 61000) == 1, "the replacement is ordered once");
             Check(P::LostOrders(t, true, 1, 2, 90000) == 2, "the replacement finished");
-            Check(P::LostOrders(t, true, 1, 1, 91000) == 1, "never more than the engine's count");
+            Check(P::LostOrders(t, true, 1, 1, 91000) == 1, "one of the two ended after all");
+        }
+        {
+            // Two in flight; the first finishes and the counter repair ends its count.
+            P::OrderTrack t;
+            P::LostOrders(t, true, 0, 2, 1000);
+            Check(P::LostOrders(t, true, 1, 2, 20000) == 1, "first of two finished");
+            Check(P::LostOrders(t, true, 1, 1, 21000) == 0, "the second is still on its way");
+            Check(P::LostOrders(t, true, 1, 1, 21000 + P::kLostBuildingOrderMs - 1) == 0, "a building gets longer");
+            Check(P::LostOrders(t, true, 1, 1, 21000 + P::kLostBuildingOrderMs) == 1, "then it is lost");
+            Check(P::LostOrders(t, true, 1, 0, 300000) == 0, "never more than the engine's count");
         }
         {
             // Unit: the engine ends the count itself, unless the producer died.

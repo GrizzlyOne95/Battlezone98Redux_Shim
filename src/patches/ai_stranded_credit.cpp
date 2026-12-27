@@ -74,7 +74,8 @@
 // the engine's own getters, the ones StartBuild compares. Buildings take no pilot
 // and are never gated.
 //
-// Lost orders (same switch and scope): a NUMBER_TO_HAVE row adds the team's "under
+// Lost orders (same switch, skirmish AI teams only: a campaign mission may count on
+// a destroyed factory staying gone, or on the rows below it going on): a NUMBER_TO_HAVE row adds the team's "under
 // construction" count to the live count. That count is never ended for a finished
 // building or for an order whose producer died, so a destroyed factory looked as if
 // one were already on its way and was never replaced. The row count call subtracts
@@ -85,6 +86,7 @@
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "patcher.h"
+#include "skirmish.h"
 #include "shim_log.h"
 
 #include <windows.h>
@@ -134,7 +136,7 @@ namespace BZROpenShim
             constexpr uintptr_t kTeamScrap = 0x16C;      // xor 0x33333333 (FUN_005E10B0)
             constexpr uint32_t kTeamScrapXor = 0x33333333u;
             bool g_Installed = false;
-            bool g_GateComplete = false; // pilot gate, row redirect and lost orders all installed
+            bool g_GateComplete = false; // pilot gate and row redirect both installed
             std::atomic<bool> g_MissionAllowsNetwork{ false };
 
             FnCostOfObject g_Cost = nullptr;
@@ -288,7 +290,7 @@ namespace BZROpenShim
                     return count;
                 int need = 0, have = 0;
                 // Tracked on every call, so a change is not missed while pilots are short.
-                const int lost = LostOrders(gate, type, count);
+                const int lost = Skirmish::RunsAiTeam(gate) ? LostOrders(gate, type, count) : 0;
                 return Policy::RowCount(count - lost, UnitLacksPilots(gate, type, need, have));
             }
 
@@ -577,14 +579,13 @@ namespace BZROpenShim
                     else
                     {
                         g_TypeCount = reinterpret_cast<FnTypeCount>(fnTypeCount);
-                        const bool orders = HookEngine::BindEngineRows("AI lost orders", orderRows);
-                        if (!orders)
+                        if (!HookEngine::BindEngineRows("AI lost orders", orderRows))
                             g_OrderCounts = g_OrderAllocated = 0;
                         if (!RedirectCallTarget(haveRow + kHaveRowCallOffset, fnTypeCount,
                                                 reinterpret_cast<uintptr_t>(&HaveRowCountHook)))
                             Log(L"[AICREDIT] plan row call not redirected; a pilot-short unit still holds back lower rows\n");
                         else
-                            g_GateComplete = orders;
+                            g_GateComplete = true;
                     }
                 }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),

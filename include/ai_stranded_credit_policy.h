@@ -92,6 +92,8 @@ namespace BZROpenShim
             {
                 if (building && count > t.count)
                     t.lost += count - t.count;
+                else if (building && ordered < t.ordered)
+                    t.lost -= t.ordered - ordered; // ended after all (AIConstructionCounterRepair)
                 t.sinceMs = nowMs;
             }
             else if (nowMs - t.sinceMs >= (building ? kLostBuildingOrderMs : kLostOrderMs))

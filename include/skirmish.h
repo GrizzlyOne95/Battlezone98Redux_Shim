@@ -22,6 +22,9 @@ namespace BZROpenShim
         void RunDeferred();
         // Installed and bound: an offline multst load will be set up.
         bool IsActive();
+        // This single-player mission is a running skirmish and `team` is one of its AI
+        // teams. Also true after a skirmish save is loaded.
+        bool RunsAiTeam(int team);
         // Re-reads the [Skirmish] picks (recyclers, plan, ship, scrap, AI
         // mode) from openshim.ini. For the Skirmish screen, before a launch.
         void ReloadConfig();
