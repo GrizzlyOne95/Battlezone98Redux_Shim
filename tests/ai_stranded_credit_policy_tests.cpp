@@ -187,6 +187,69 @@ namespace
         P::ClearNoMoveLog(log);
         Check(P::ShouldLogNoMove(log, 601000, 2), "after a purchase or move the next no-move logs");
     }
+
+    void TestPilotGate()
+    {
+        Check(P::LacksPilots(1, 0), "no pilots: a one-pilot unit waits");
+        Check(P::LacksPilots(3, 2), "too few pilots: waits");
+        Check(!P::LacksPilots(1, 1), "exactly enough pilots: buys, as StartBuild does");
+        Check(!P::LacksPilots(0, 0), "a unit without pilot cost is never held back");
+        Check(!P::LacksPilots(0, -1), "no pilot cost, negative pool: still buys");
+        {
+            // Factory: ordered, deployed (the engine keeps ordered at 1), destroyed.
+            P::OrderTrack t;
+            Check(P::LostOrders(t, true, 0, 0, 1000) == 0, "nothing ordered");
+            Check(P::LostOrders(t, true, 0, 1, 2000) == 0, "an order on its way is not lost");
+            Check(P::LostOrders(t, true, 1, 1, 30000) == 1, "a finished building ends its order");
+            Check(P::LostOrders(t, true, 0, 1, 60000) == 1, "destroyed: the old order does not hide the loss");
+            Check(P::LostOrders(t, true, 0, 2, 61000) == 1, "the replacement is ordered once");
+            Check(P::LostOrders(t, true, 1, 2, 90000) == 2, "the replacement finished");
+            Check(P::LostOrders(t, true, 1, 1, 91000) == 1, "one of the two ended after all");
+        }
+        {
+            // Two in flight; the first finishes and the counter repair ends its count.
+            P::OrderTrack t;
+            P::LostOrders(t, true, 0, 2, 1000);
+            Check(P::LostOrders(t, true, 1, 2, 20000) == 1, "first of two finished");
+            Check(P::LostOrders(t, true, 1, 1, 21000) == 0, "the second is still on its way");
+            Check(P::LostOrders(t, true, 1, 1, 21000 + P::kLostBuildingOrderMs - 1) == 0, "a building gets longer");
+            Check(P::LostOrders(t, true, 1, 1, 21000 + P::kLostBuildingOrderMs) == 1, "then it is lost");
+            Check(P::LostOrders(t, true, 1, 0, 300000) == 0, "never more than the engine's count");
+        }
+        {
+            // Unit: the engine ends the count itself, unless the producer died.
+            P::OrderTrack t;
+            P::LostOrders(t, false, 0, 1, 1000);
+            Check(P::LostOrders(t, false, 1, 1, 5000) == 0, "a new unit does not end the next order");
+            Check(P::LostOrders(t, false, 1, 1, 5000 + P::kLostOrderMs - 1) == 0, "still waiting");
+            Check(P::LostOrders(t, false, 1, 1, 5000 + P::kLostOrderMs) == 1, "no change for too long: lost");
+            Check(P::LostOrders(t, false, 1, 0, 200000) == 0, "count ended by the engine");
+            Check(P::LostOrders(t, false, 1, 1, 100) == 0, "clock went back (new mission): start over");
+        }
+        Check(P::RowCount(4, false) == 4, "with pilots a row keeps its real count");
+        Check(P::RowCount(4, true) + 1 > 1000, "without pilots the row does not hold back the plan");
+    }
+
+    void TestPilotShortNodeGetsNoCredit()
+    {
+        // The gate reports a unit the team has no pilots for as unbuildable.
+        int credit[P::kAccounts] = { 40, 40 };
+        P::Node nodes[2];
+        nodes[0].remaining = 1;
+        nodes[0].account = 2;
+        nodes[0].cost = P::kUnbuildableCost;
+        Check(P::Compute(credit, nodes, 1).moved == 0, "no credit moves to a pilot-short unit");
+
+        // Its own account funds the barracks (account 3, cost 8) that brings pilots.
+        int held[P::kAccounts] = { 20, 0, 18, 2 };
+        nodes[1].remaining = 1;
+        nodes[1].account = 3;
+        nodes[1].cost = 8;
+        const P::Plan plan = P::Compute(held, nodes, 2);
+        Check(plan.moved == 6 && plan.delta[2] == -6 && plan.delta[3] == 6, "a pilot-short account funds the barracks");
+        nodes[0].cost = 10;
+        Check(P::Compute(held, nodes, 2).moved == 0, "with pilots back it keeps its credit");
+    }
 }
 
 int main()
@@ -203,6 +266,8 @@ int main()
     TestThrottle();
     TestPauseDoesNotRunStallClock();
     TestNoMoveLogIsChangeOnlyAndRateLimited();
+    TestPilotGate();
+    TestPilotShortNodeGetsNoCredit();
 
     if (OpenShimTest::FailureCount() != 0)
     {

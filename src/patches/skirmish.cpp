@@ -2210,6 +2210,13 @@ namespace BZROpenShim
             return g_Bound;
         }
 
+        bool RunsAiTeam(int team)
+        {
+            if (g_Phase != Phase::Spawned || !IsSinglePlayerNow())
+                return false;
+            return team == g_Config.aiTeam || (g_Ai2Active && team == g_Config.ai2Team);
+        }
+
         void SetLaunchedMap(const char* stem)
         {
             char next[sizeof(g_LaunchedMap)] = {};

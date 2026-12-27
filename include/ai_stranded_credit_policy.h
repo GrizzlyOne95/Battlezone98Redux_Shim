@@ -31,6 +31,12 @@ namespace BZROpenShim
         // only bounds the arithmetic against a garbage read).
         constexpr int kMaxUnitsPerNode = 64;
 
+        // Producer::StartBuild refuses a unit when its pilot cost exceeds the team's pilots.
+        inline bool LacksPilots(int need, int have)
+        {
+            return need > 0 && need > have;
+        }
+
         struct Node
         {
             int remaining = 0; // units still wanted; each purchase takes one (FUN_00690fc0.c:49)
@@ -51,13 +57,68 @@ namespace BZROpenShim
             return a >= 1 && a < kAccounts;
         }
 
+        // A NUMBER_TO_HAVE row counts as met while its unit lacks pilots, so the rows
+        // below it (Constructor, Barracks) are planned. Leaves room to add the
+        // under-construction count.
+        constexpr int kRowMetCount = 1000000;
+        inline int RowCount(int count, bool lacksPilots) { return lacksPilots ? kRowMetCount : count; }
+
+        // Orders the engine still counts as under construction although nothing is
+        // coming. It never ends the count of a finished building, nor of an order
+        // whose producer died, so a destroyed factory would never be ordered again.
+        // An order is lost when a building of the type appeared, or when neither the
+        // live count nor the order count changed for this much game time. Buildings get
+        // longer: a Constructor may have a long way to the site.
+        constexpr uint64_t kLostOrderMs = 120000;
+        constexpr uint64_t kLostBuildingOrderMs = 240000;
+        struct OrderTrack
+        {
+            bool seen = false;
+            int count = 0;
+            int ordered = 0;
+            int lost = 0;
+            uint64_t sinceMs = 0;
+        };
+
+        inline int LostOrders(OrderTrack& t, bool building, int count, int ordered, uint64_t nowMs)
+        {
+            if (!t.seen || nowMs < t.sinceMs)
+            {
+                t = OrderTrack{};
+                t.seen = true;
+                t.sinceMs = nowMs;
+            }
+            else if (count != t.count || ordered != t.ordered)
+            {
+                if (building && count > t.count)
+                    t.lost += count - t.count;
+                else if (building && ordered < t.ordered)
+                    t.lost -= t.ordered - ordered; // ended after all (AIConstructionCounterRepair)
+                t.sinceMs = nowMs;
+            }
+            else if (nowMs - t.sinceMs >= (building ? kLostBuildingOrderMs : kLostOrderMs))
+            {
+                t.lost = ordered;
+            }
+            t.count = count;
+            t.ordered = ordered;
+            if (t.lost > ordered)
+                t.lost = ordered;
+            if (t.lost < 0)
+                t.lost = 0;
+            return t.lost;
+        }
+
         inline Plan Compute(const int (&credit)[kAccounts], const Node* nodes, int nodeCount)
         {
             Plan plan;
             bool pending[kAccounts] = {};
             for (int i = 0; i < nodeCount; ++i)
             {
-                if (nodes[i].remaining > 0 && IsSpendAccount(nodes[i].account))
+                // An unbuildable node (no such type, or too few pilots) cannot spend its
+                // credit now, so it does not hold it back from the nodes that can, such as
+                // the barracks that would bring the pilots.
+                if (nodes[i].remaining > 0 && nodes[i].cost < kUnbuildableCost && IsSpendAccount(nodes[i].account))
                     pending[nodes[i].account] = true;
             }
 
