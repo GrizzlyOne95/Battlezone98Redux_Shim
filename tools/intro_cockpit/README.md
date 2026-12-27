@@ -44,7 +44,7 @@ Colour rule (`paint.py`): final colour = the film's colour, smoothed, times the 
 
 ## Good to know
 
-- The dish is 135 x 84 at (147, 554); the film's is 126 x 78. The same numbers are in `dash.py`, `masks.py`, `include/intro_cockpit_policy.h` and the static in `osh_film_dash.hlsl`. Change them together.
+- The dish is 135 x 84 at (147, 554); the film's is 126 x 78. The same numbers are in `dash.py`, `masks.py`, `include/intro_cockpit_policy.h` (the radar mesh is cut to them) and the static in `osh_film_dash.hlsl`. Change them together.
 - The bars' mesh carries the distance from their edge (`export.py`, u = film pixels / 8), and the shader fades the edge with it, so it stays smooth without anti-aliasing.
 - A rebuild gives the shipped mesh, glow, normals and lettering byte for byte (from the same Painter output). The colour texture differs by 0.06 of 255 on average: the first averaged film picture (`ref/dash_median.png`) used a frame list that was not kept, and Blender's render noise changes a few pixels each time.
 - Not in the film, invented: everything outside u 20..870, the console below v 660, the bulkhead, all backs, screws and panel seams.

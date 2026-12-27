@@ -6597,6 +6597,30 @@
       "identity": "BZR::Radar::RefreshLayout(screenHeight); writes radar projection + backdrop globals"
     },
     {
+      "name": "RadarTerrainHeightCell",
+      "address": "0x00492D60",
+      "expected": "55 8B EC 83 EC 0C 8B 45 08 05 00 18 00 00 89 45 FC 8B 4D 0C 81 C1 00 18 00 00 89 4D F8 8B 55 FC C1 FA 08 83 E2 7F 8B 45 F8 C1 F8 08 83 E0 7F C1 E0 07 03 D0 89 55 F4",
+      "identity": "Radar terrain sampler, const uint16* __cdecl(int cellX, int cellZ): the height word of a terrain cell (low 12 bits, 0.1 m each). Adds 0x1800 to both cells and wraps the zone index to 0..127, so any cell is in the zone table. Called, not hooked, by intro_radar_grid.cpp. Checked against the released GOG file bytes 2026-12-26."
+    },
+    {
+      "name": "HudLineStrip",
+      "address": "0x00687340",
+      "expected": "55 8B EC 83 EC 38 A1 00 70 8E 00 33 C5 89 45 FC 83 3D 34 9B B7 02 00 74 12 8B 0D 34 9B B7 02",
+      "identity": "HUD line strip, void __cdecl(const int xy[][2], int count, uint32 argb), in screen pixels. The radar grid submitter (HudPaletteGridSubmit) draws its rows and columns with it. Called, not hooked, by intro_radar_grid.cpp. Checked against the released GOG file bytes 2026-12-26."
+    },
+    {
+      "name": "TerrainCellSize",
+      "address": "0x02CC50E0",
+      "kind": "data",
+      "identity": "float metres per terrain cell (5.0), the variable of PathBlock::GridSize"
+    },
+    {
+      "name": "TerrainCellsPerMetre",
+      "address": "0x02CC50E4",
+      "kind": "data",
+      "identity": "float terrain cells per metre, 1 / TerrainCellSize, written right after it by the terrain init"
+    },
+    {
       "name": "RadarProjRadius",
       "address": "0x009173C0",
       "kind": "data",
