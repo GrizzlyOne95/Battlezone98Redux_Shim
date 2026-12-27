@@ -4,7 +4,7 @@ Native and gameplay changes merge only after a live test (see
 `Docs/FEATURE_WORK_QUEUE.md`, "Standing"). This file is the one list of what
 still owes one. Add a row when a PR that needs a live test opens. Delete the
 row when its test passes, and record every run, pass or fail, in
-`Docs/LIVE_TEST_LOG.md`.
+its own file in `Docs/live_tests/`.
 
 Run the tests through the shared live-test harness, under `bzr_livetest.lock`,
 with deployed files hash-restored afterwards. Each checklist names its
