@@ -18,6 +18,9 @@
 
 #include <Windows.h>
 
+#include <cstring>
+#include <vector>
+
 namespace BZROpenShim::IntroRadarGrid
 {
     namespace
@@ -27,7 +30,32 @@ namespace BZROpenShim::IntroRadarGrid
 
         uint32_t g_height = 0, g_strip = 0, g_cellSize = 0, g_cellsPerMetre = 0;
         uint32_t g_radius = 0, g_centreX = 0, g_centreY = 0;
-        Work g_work;    // render thread only, like the radar itself
+        // Render thread only, like the radar itself. The lines are kept while the radar stands still, but no
+        // longer than the stock grid is on a slow machine, so changed ground still shows.
+        constexpr uint64_t kKeepMs = 200;
+        Work g_work;
+        Radar g_builtFor;
+        uint64_t g_builtAt = 0;
+        std::vector<Pixel> g_pixels;
+        std::vector<int> g_strips;
+
+        void Build(const Radar& r)
+        {
+            g_pixels.clear();
+            g_strips.clear();
+            DrawLines(r, g_work, [](const Pixel* p, int n) {
+                g_pixels.insert(g_pixels.end(), p, p + n);
+                g_strips.push_back(n);
+            });
+            g_builtFor = r;
+            g_builtAt = GetTickCount64();
+        }
+
+        void Submit(uint32_t argb)
+        {
+            const Pixel* p = g_pixels.data();
+            for (const int n : g_strips) { reinterpret_cast<LineStrip>(g_strip)(p, n, argb); p += n; }
+        }
 
         bool Bound()
         {
@@ -71,13 +99,15 @@ namespace BZROpenShim::IntroRadarGrid
                 if (r.centreX < 0) return true;    // static on the dish: the radar is off screen
             }
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            if (g_builtAt && GetTickCount64() - g_builtAt < kKeepMs && !std::memcmp(&r, &g_builtFor, sizeof r)) { Submit(argb); return true; }
             const auto height = [](int x, int z) {
                 const uint16_t* cell = reinterpret_cast<HeightCell>(g_height)(x, z);
                 return static_cast<float>(*cell & 0x0FFF) * 0.1f;
             };
             __try { if (!Project(r, g_work, height)) return false; }
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-            DrawLines(r, g_work, [argb](const Pixel* p, int n) { reinterpret_cast<LineStrip>(g_strip)(p, n, argb); });
+            Build(r);
+            Submit(argb);
             return true;
         }
     }

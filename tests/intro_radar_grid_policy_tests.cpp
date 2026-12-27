@@ -72,6 +72,25 @@ namespace
         }
     }
 
+    void TestHills()
+    {
+        const auto work = std::make_unique<Work>();
+        Radar r = Tilted();
+        r.eye[0] = -3; r.eye[2] = 4;    // cells on both sides of zero
+        const auto hills = [](int x, int z) { return 20.f + ((x + z) % 16 == 0 ? 300.f : 0.f) + (x < 0 ? 40.f : 0.f); };
+        Check(Project(r, *work, hills), "hills projected");
+        bool inside = true;
+        int strips = 0;
+        DrawLines(r, *work, [&](const Pixel* p, int n) {
+            ++strips;
+            inside = inside && n >= 2 && n <= kMaxLines;
+            for (int i = 0; i < n; ++i) inside = inside && Out(r, float(p[i].x), float(p[i].y)) < 1.012f;
+        });
+        Check(strips > 50 && inside, "hills are cut at the rim too");
+        const Point low = OnScreen(r, 0, 0, 100), high = OnScreen(r, 0, 50, 100);
+        Check(low.ok && high.ok && high.y < low.y && low.y < r.centreY && high.x == low.x, "higher ground is higher on the dish, ground ahead is above the centre");
+    }
+
     void TestLimits()
     {
         const auto work = std::make_unique<Work>();
@@ -93,6 +112,7 @@ int main()
 {
     TestClip();
     TestMesh();
+    TestHills();
     TestLimits();
     if (OpenShimTest::FailureCount() != 0) return 1;
     std::printf("intro_radar_grid_policy_tests: all checks passed\n");

@@ -77,6 +77,9 @@ namespace BZROpenShim::IntroRadarGrid
         const float ax = (a.x - r.centreX) / r.halfWidth, ay = (a.y - r.centreY) / r.halfHeight;
         const float dx = (b.x - a.x) / r.halfWidth, dy = (b.y - a.y) / r.halfHeight;
         const float A = dx * dx + dy * dy, B = ax * dx + ay * dy, C = ax * ax + ay * ay - 1;
+        const float bx = ax + dx, by = ay + dy;
+        if (C <= 0 && bx * bx + by * by <= 1) return true;                                        // all inside
+        if ((ax > 1 && bx > 1) || (ax < -1 && bx < -1) || (ay > 1 && by > 1) || (ay < -1 && by < -1)) return false;    // all to one side
         if (A < 1.0e-12f) return C <= 0;
         const float disc = B * B - A * C;
         if (!(disc > 0)) return false;
