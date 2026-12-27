@@ -31,6 +31,12 @@ namespace BZROpenShim
         // only bounds the arithmetic against a garbage read).
         constexpr int kMaxUnitsPerNode = 64;
 
+        // Producer::StartBuild refuses a unit when its pilot cost exceeds the team's pilots.
+        inline bool LacksPilots(int need, int have)
+        {
+            return need > 0 && need > have;
+        }
+
         struct Node
         {
             int remaining = 0; // units still wanted; each purchase takes one (FUN_00690fc0.c:49)
@@ -57,7 +63,10 @@ namespace BZROpenShim
             bool pending[kAccounts] = {};
             for (int i = 0; i < nodeCount; ++i)
             {
-                if (nodes[i].remaining > 0 && IsSpendAccount(nodes[i].account))
+                // An unbuildable node (no such type, or too few pilots) cannot spend its
+                // credit now, so it does not hold it back from the nodes that can, such as
+                // the barracks that would bring the pilots.
+                if (nodes[i].remaining > 0 && nodes[i].cost < kUnbuildableCost && IsSpendAccount(nodes[i].account))
                     pending[nodes[i].account] = true;
             }
 

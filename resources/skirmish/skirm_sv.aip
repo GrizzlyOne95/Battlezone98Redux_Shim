@@ -60,6 +60,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
     "Economy", 30, 30;
     "Defense", 15, 20;
     "Offense", 55, 60;
+    "Base", 15, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
@@ -87,6 +88,12 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
     10, "svapc", RATIO_TO_BUILD, 1;
     10, "svwalk", RATIO_TO_BUILD, 1;
     10, "svartl", RATIO_TO_BUILD, 1;
+#END_DATA
+
+ACCOUNT Base[MAX_ACCOUNT_LENGTH];
+#DATA
+    17, "svcnst", NUMBER_TO_HAVE, 1;
+    16, "sbbarr", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

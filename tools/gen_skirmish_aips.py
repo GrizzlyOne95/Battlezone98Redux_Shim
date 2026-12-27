@@ -6,19 +6,24 @@ picked by "Automatic" on the Skirmish screen, with or without Campaign
 Reimagined.
 
 Grammar and semantics: Battlezone_Source BZ1/AIP_System_Analysis_Report.md and
-stock inst01.aip. Only vehicles the faction's Recycler and Factory build are
-requested: stock AIPs never ask a constructor for buildings.
+stock inst01.aip. Units come from the faction's Recycler and Factory. The Base
+account asks for a Constructor and Barracks: every unit takes a pilot and losses
+do not give it back, so without Barracks the AI runs out of pilots early. Stock
+plans never ask a constructor for a building, but the planner supports it.
+Base is its own account because a row that cannot be built yet (Barracks with no
+Constructor) blocks the rows below it in the same account.
 
 Run: python tools/gen_skirmish_aips.py
 """
 from pathlib import Path
 
 # Per faction: what the Recycler and Factory build (stock ODF buildItem lists).
+# The Black Dog Recycler builds the NSDF Constructor, which builds NSDF buildings.
 FACTIONS = {
-    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl"),
-    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl"),
-    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None),
-    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl"),
+    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl", constructor="avcnst", barracks="abbarr"),
+    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl", constructor="svcnst", barracks="sbbarr"),
+    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None, constructor="cvcnst", barracks="cbbarr"),
+    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl", constructor="avcnst", barracks="abbarr"),
 }
 
 # Perceived strength per unit type (My_Matchings), for every faction so the
@@ -116,6 +121,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
     "Economy", 30, 30;
     "Defense", 15, 20;
     "Offense", 55, 60;
+    "Base", 15, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
@@ -131,6 +137,11 @@ ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
 ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 #DATA
 {rows([(12, f["tank"], "NUMBER_TO_HAVE", 3)] + [(10, odf, "RATIO_TO_BUILD", n) for odf, n in offense])}
+#END_DATA
+
+ACCOUNT Base[MAX_ACCOUNT_LENGTH];
+#DATA
+{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

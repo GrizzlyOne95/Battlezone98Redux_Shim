@@ -187,6 +187,36 @@ namespace
         P::ClearNoMoveLog(log);
         Check(P::ShouldLogNoMove(log, 601000, 2), "after a purchase or move the next no-move logs");
     }
+
+    void TestPilotGate()
+    {
+        Check(P::LacksPilots(1, 0), "no pilots: a one-pilot unit waits");
+        Check(P::LacksPilots(3, 2), "too few pilots: waits");
+        Check(!P::LacksPilots(1, 1), "exactly enough pilots: buys, as StartBuild does");
+        Check(!P::LacksPilots(0, 0), "a unit without pilot cost is never held back");
+        Check(!P::LacksPilots(0, -1), "no pilot cost, negative pool: still buys");
+    }
+
+    void TestPilotShortNodeGetsNoCredit()
+    {
+        // The gate reports a unit the team has no pilots for as unbuildable.
+        int credit[P::kAccounts] = { 40, 40 };
+        P::Node nodes[2];
+        nodes[0].remaining = 1;
+        nodes[0].account = 2;
+        nodes[0].cost = P::kUnbuildableCost;
+        Check(P::Compute(credit, nodes, 1).moved == 0, "no credit moves to a pilot-short unit");
+
+        // Its own account funds the barracks (account 3, cost 8) that brings pilots.
+        int held[P::kAccounts] = { 20, 0, 18, 2 };
+        nodes[1].remaining = 1;
+        nodes[1].account = 3;
+        nodes[1].cost = 8;
+        const P::Plan plan = P::Compute(held, nodes, 2);
+        Check(plan.moved == 6 && plan.delta[2] == -6 && plan.delta[3] == 6, "a pilot-short account funds the barracks");
+        nodes[0].cost = 10;
+        Check(P::Compute(held, nodes, 2).moved == 0, "with pilots back it keeps its credit");
+    }
 }
 
 int main()
@@ -203,6 +233,8 @@ int main()
     TestThrottle();
     TestPauseDoesNotRunStallClock();
     TestNoMoveLogIsChangeOnlyAndRateLimited();
+    TestPilotGate();
+    TestPilotShortNodeGetsNoCredit();
 
     if (OpenShimTest::FailureCount() != 0)
     {

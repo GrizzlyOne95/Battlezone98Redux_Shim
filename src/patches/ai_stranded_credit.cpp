@@ -62,6 +62,17 @@
 // the stall clock). It only raises, never lowers, and runs only when the
 // stall clock has expired. It stands down in every network game, opted in or
 // not, so peers of an opted-in game keep running the same rule.
+//
+// Pilot gate (same switch and scope): the planner pays for a unit as soon as its
+// account covers the scrap, but Producer::StartBuild also needs pilots and its
+// refusal is swallowed, so an AI without pilots pays for units that never appear
+// until its credit is gone. With scrap at the cap no new credit arrives, and the
+// AI builds nothing for the rest of the match, even after pilots return. While
+// the planner tick runs, the node cost getter AIBuild_CostOfObject reports a unit
+// the team has too few pilots for as unbuildable. The planner then skips it, keeps
+// the credit, and buys it once pilots are back. Pilots and costs are read through
+// the engine's own getters, the ones StartBuild compares. Buildings take no pilot
+// and are never gated.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -95,6 +106,8 @@ namespace BZROpenShim
             using FnPlannerTick = void(__cdecl*)(void* ai);
             using FnCostOfObject = int(__cdecl*)(unsigned type);
             using FnGetGameTime = float(__cdecl*)();
+            using FnUnitPilotCost = int(__cdecl*)(int team, void* unitClass);
+            using FnTeamPilots = int(__thiscall*)(void* team);
             using FnCreditDistribute = void(__cdecl*)(int team);
             using FnCreditDebit = void(__cdecl*)(int team, int account, int cost);
 
@@ -124,6 +137,21 @@ namespace BZROpenShim
             FnCreditDistribute g_OrigDistribute = nullptr;
             InlineDetour32 g_DebitDetour;
             FnCreditDebit g_OrigDebit = nullptr;
+            InlineDetour32 g_CostDetour;
+            FnCostOfObject g_OrigCost = nullptr;
+
+            // Pilot gate inputs, bound with the hooks.
+            constexpr uintptr_t kPrereqStride = 0x9C;
+            constexpr uintptr_t kPrereqRecord = 0x04; // unit record; its first int is the unit class index
+            uint32_t g_PrereqTable = 0;  // holds the prereq table pointer
+            uint32_t g_PrereqCount = 0;
+            uint32_t g_UnitVector = 0;   // {begin, end, ...} of pointers whose first dword is the class
+            uint32_t g_PilotTeams = 0;   // Team* [16]
+            FnUnitPilotCost g_UnitPilotCost = nullptr;
+            FnTeamPilots g_TeamPilots = nullptr;
+            int g_GateTeam = -1;         // team whose planner tick is running, else -1
+            constexpr float kPilotLogSeconds = 60.0f;
+            float g_PilotLogTime[kTeamCount] = {}; // game time of the last pilot line per team, 0 = none
 
             // Game thread only (AI_Process).
             Policy::TeamClock g_Clock[kTeamCount];
@@ -136,7 +164,59 @@ namespace BZROpenShim
                 {
                     g_Clock[team] = Policy::TeamClock{};
                     g_NoMoveLog[team] = Policy::NoMoveLog{};
+                    g_PilotLogTime[team] = 0.0f;
                 }
+                g_GateTeam = -1;
+            }
+
+            // Pilots short for this build-list type. Anything that cannot be read, and
+            // every building, counts as not short, which leaves the stock purchase.
+            bool UnitLacksPilots(int team, unsigned type, int& need, int& have)
+            {
+                __try
+                {
+                    const unsigned id = type & 0xFFFF;
+                    const int count = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_PrereqCount));
+                    const auto* table = *reinterpret_cast<const uint8_t* const*>(static_cast<uintptr_t>(g_PrereqTable));
+                    if (!table || count <= 0 || id >= static_cast<unsigned>(count))
+                        return false;
+                    const uint8_t* entry = table + id * kPrereqStride;
+                    if (entry[0] != 0) // 0 = unit, 1 = building
+                        return false;
+                    const auto* record = *reinterpret_cast<const int* const*>(entry + kPrereqRecord);
+                    const auto* const* const* vec = reinterpret_cast<const uint32_t* const* const*>(static_cast<uintptr_t>(g_UnitVector));
+                    if (!record || !vec[0] || record[0] < 0 || record[0] >= vec[1] - vec[0] || !vec[0][record[0]])
+                        return false;
+                    void* unitClass = reinterpret_cast<void*>(static_cast<uintptr_t>(*vec[0][record[0]]));
+                    void* teamPtr = reinterpret_cast<void* const*>(static_cast<uintptr_t>(g_PilotTeams))[team];
+                    if (!unitClass || !teamPtr)
+                        return false;
+                    need = g_UnitPilotCost(team, unitClass);
+                    have = g_TeamPilots(teamPtr);
+                    return Policy::LacksPilots(need, have);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            int __cdecl CostOfObjectHook(unsigned type)
+            {
+                const int cost = g_OrigCost(type);
+                const int team = g_GateTeam;
+                if (team < 0)
+                    return cost;
+                int need = 0, have = 0;
+                if (!UnitLacksPilots(team, type, need, have))
+                    return cost;
+                const float now = g_GameTime();
+                if (g_PilotLogTime[team] == 0.0f || now - g_PilotLogTime[team] >= kPilotLogSeconds)
+                {
+                    g_PilotLogTime[team] = now;
+                    Log(L"[AICREDIT] team=%d waits for pilots (has %d, next unit needs %d); its build credit is kept\n", team, have, need);
+                }
+                return Policy::kUnbuildableCost;
             }
 
             // Why an expired stall moved nothing (NoMoveLog reasons; 0 is reserved).
@@ -286,7 +366,9 @@ namespace BZROpenShim
                 }
                 // Every debit of this team happens inside this call (see the header).
                 const uint32_t debitsBefore = g_Debits[team];
+                g_GateTeam = rebalance ? team : -1;
                 g_OrigTick(aiPtr);
+                g_GateTeam = -1;
                 const bool purchased = g_Debits[team] != debitsBefore;
                 if (purchased)
                     Policy::ClearNoMoveLog(g_NoMoveLog[team]);
@@ -316,7 +398,9 @@ namespace BZROpenShim
                 }
                 Policy::Plan plan;
                 int count = 0;
+                g_GateTeam = team; // no credit moves to a unit the team has no pilots for
                 const int reason = Rebalance(ai, plan, count);
+                g_GateTeam = -1;
                 if (reason != kMoved)
                 {
                     // Decision log: the stall expired but nothing moved. Change-only,
@@ -357,12 +441,21 @@ namespace BZROpenShim
             bool InstallHooks()
             {
                 uint32_t fnTick = 0, fnCost = 0, fnTime = 0, fnDistribute = 0, fnDebit = 0;
+                uint32_t fnUnitTypeAt = 0, fnPilotCost = 0, fnPilots = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AiBuildPlannerTick", &fnTick },
                     { "AiBuildCostOfObject", &fnCost },
                     { "GetGameTime", &fnTime },
                     { "AiBuildCreditDistribute", &fnDistribute },
                     { "AiBuildCreditDebit", &fnDebit },
+                };
+                const HookEngine::EngineRow gateRows[] = {
+                    { "AiPrereqTable", &g_PrereqTable },
+                    { "AiPrereqCount", &g_PrereqCount },
+                    { "AiUnitTypeAt", &fnUnitTypeAt },
+                    { "TeamPointerTable", &g_PilotTeams },
+                    { "BuildPilotCost", &fnPilotCost },
+                    { "HudFadeGetPilots", &fnPilots },
                 };
                 if (!HookEngine::BindEngineRows("AI stranded credit", rows))
                     return false;
@@ -389,6 +482,19 @@ namespace BZROpenShim
                 {
                     Log(L"[AICREDIT] CreditDebit detour failed; fix disabled\n");
                     return false;
+                }
+                // Before the tick: it passes every call through until the tick hook sets a team.
+                // Without the gate the credit moves below still work.
+                if (HookEngine::BindEngineRows("AI pilot gate", gateRows))
+                {
+                    // The unit class vector is the operand of the guarded mov ecx, imm32.
+                    g_UnitVector = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(fnUnitTypeAt) + 8);
+                    g_UnitPilotCost = reinterpret_cast<FnUnitPilotCost>(fnPilotCost);
+                    g_TeamPilots = reinterpret_cast<FnTeamPilots>(fnPilots);
+                    if (!InstallInlineDetour32(g_CostDetour, fnCost, reinterpret_cast<void*>(CostOfObjectHook),
+                                               sizeof(kCostOfObjectPrologue), kCostOfObjectPrologue, sizeof(kCostOfObjectPrologue),
+                                               reinterpret_cast<void* volatile*>(&g_OrigCost)))
+                        Log(L"[AICREDIT] CostOfObject detour failed; pilot gate off\n");
                 }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),
                                            sizeof(kPlannerTickPrologue), kPlannerTickPrologue, sizeof(kPlannerTickPrologue),

@@ -735,6 +735,10 @@ AIConstructionCounterRepair = 0
 ; cost once scrap sits at the cap. After 60 s of game time without an AI
 ; purchase, moves idle-account credit into the build-list nodes it makes
 ; affordable (team total unchanged), at most once per 60 s per team.
+; It also stops the AI from paying for a unit it has too few pilots for. Stock
+; takes the build credit, then refuses the build, so an AI that ran out of
+; pilots lost its credit and never built again, even after pilots came back.
+; Now it keeps the credit and builds the unit once it has the pilots.
 ; Accepted: boolean. Default: ON. This key decides in single player only. In a
 ; network game the fix runs only when the mission opts in on every machine (SDK
 ; OpenShimSetAiStrandedCreditAllowedInNetwork, EXU exu.AllowAiStrandedCredit),
