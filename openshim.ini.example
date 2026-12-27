@@ -741,7 +741,7 @@ AIConstructionCounterRepair = 0
 ; Now it keeps the credit and builds the unit once it has the pilots.
 ; Meanwhile the plan moves on to what needs no pilots, such as a Barracks.
 ; In a skirmish the AI also replaces a destroyed factory or Barracks. Stock keeps
-; counting the first one as under construction and never orders another.
+; counting the lost one and never orders another.
 ; Accepted: boolean. Default: ON. This key decides in single player only. In a
 ; network game the fix runs only when the mission opts in on every machine (SDK
 ; OpenShimSetAiStrandedCreditAllowedInNetwork, EXU exu.AllowAiStrandedCredit),

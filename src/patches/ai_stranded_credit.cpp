@@ -81,10 +81,11 @@
 // one were already on its way and was never replaced. The row count call subtracts
 // such orders (Policy::LostOrders) and leaves the order counters as they are.
 //
-// Lost buildings (skirmish AI teams only, same reason): the engine adds a building to
-// the AI's live count and never takes it out; only units are removed. The AI then
-// believes it still has the factory and also keeps planning units only that factory
-// builds. The building's destructor call now runs the engine's own removal first.
+// Recount (skirmish AI teams only, same reason): the engine adds a building to the
+// AI's live count and never takes it out, so a destroyed factory still counts. After a
+// save is loaded it adds every object twice, so the AI believes it has double what it
+// has. Before each planner tick the team's live counts are counted afresh with the
+// engine's own object walk.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -167,12 +168,16 @@ namespace BZROpenShim
             using FnTypeCount = int(__cdecl*)(unsigned type, int team);
             FnTypeCount g_TypeCount = nullptr;
             constexpr uint32_t kHaveRowCallOffset = 0xC; // row start -> E8 of the count call
-            using FnTypeRemove = void(__cdecl*)(unsigned type, int team);
-            using FnAttachmentDtor = void(__fastcall*)(void* self, void* edx);
-            FnTypeRemove g_TypeRemove = nullptr;
-            FnAttachmentDtor g_BuildAttachmentDtor = nullptr;
+            using FnTypeAdd = void(__cdecl*)(unsigned type, int team);
+            using FnAttachmentNext = const uint8_t*(__cdecl*)(void* iterator);
+            FnTypeAdd g_TypeAdd = nullptr;
+            FnAttachmentNext g_NextUnit = nullptr;
+            FnAttachmentNext g_NextBuilding = nullptr;
             uint32_t g_AiInitialised = 0;
-            constexpr uint32_t kDtorCallOffset = 0xA; // row start -> E8 of the destructor call
+            uint32_t g_TypeTableReady = 0;
+            bool g_RecountFailed = false;
+            constexpr int kMaxCountedTypes = 1024;
+            constexpr int kPrereqLive = 0x1C; // int per team in a type record (AiTypeCount)
             uint32_t g_OrderCounts = 0;    // int* [16] by team, indexed by type; 0 = unavailable
             uint32_t g_OrderAllocated = 0; // int [16], 1 while the team's table exists
             std::unordered_map<uint32_t, Policy::OrderTrack> g_Orders; // (team << 16) | type
@@ -291,45 +296,82 @@ namespace BZROpenShim
                 return Policy::kUnbuildableCost;
             }
 
-            // Replaces the live-count call of the NUMBER_TO_HAVE row loop (cdecl, args
-            // type and team, result in eax; the caller pops 8 bytes).
-            // Stock adds a building to the AI's live count when its attachment is
-            // created and never takes it out, so a destroyed factory still counts.
-            // Entry (AiBuildAttachmentDtorCall + 0xA): ecx = the attachment, no stack
-            // arguments; the original destructor runs afterwards.
-            bool ReadAttachment(const void* self, unsigned& type, int& team)
+            // The engine's object iterator (AiAttachmentIterNext / AiBuildingIterNext):
+            // position, kind (0 units, 1 buildings), team filter. The engine reads the
+            // first three ints; the rest is slack.
+            struct AttachmentIter
             {
+                int index;
+                int kind;
+                int team;
+                int slack[5];
+            };
+
+            // One pass over the team's units and buildings. count = false only makes the
+            // engine create attachments that are missing, whose constructors add to the
+            // live count themselves.
+            void WalkTeam(int team, bool count)
+            {
+                AttachmentIter units = { 0, 0, team };
+                while (const uint8_t* record = g_NextUnit(&units))
+                {
+                    const auto* type = *reinterpret_cast<const uint8_t* const*>(record + 8);
+                    if (count && record[0x10] == team && type)
+                        g_TypeAdd(*reinterpret_cast<const uint16_t*>(type + 0x5A), team);
+                }
+                AttachmentIter buildings = { 0, 1, team };
+                while (const uint8_t* record = g_NextBuilding(&buildings))
+                {
+                    const auto* type = *reinterpret_cast<const uint16_t* const*>(record + 0x14);
+                    if (count && record[0] == team && type)
+                        g_TypeAdd(*type, team);
+                }
+            }
+
+            // Counts what the team really has into the engine's live counts, with the
+            // engine's own walk and add function (what it does when it builds the table).
+            // The last count to rise from zero refreshes what the team can build.
+            void RecountTeam(int team)
+            {
+                if (!g_TypeAdd || g_RecountFailed)
+                    return;
+                const int types = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_PrereqCount));
+                auto* table = *reinterpret_cast<uint8_t* const*>(static_cast<uintptr_t>(g_PrereqTable));
+                if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(g_AiInitialised)) != 1 ||
+                    *reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(g_TypeTableReady)) != 1 ||
+                    !table || types <= 0 || types > kMaxCountedTypes)
+                    return;
+                static int before[kMaxCountedTypes];
+                const auto live = [&](int type) -> int& {
+                    return *reinterpret_cast<int*>(table + type * kPrereqStride + kPrereqLive + team * sizeof(int));
+                };
+                bool cleared = false;
                 __try
                 {
-                    if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(g_AiInitialised)) != 1)
-                        return false;
-                    const auto* record = static_cast<const uint8_t*>(self) + 4;
-                    team = record[0];
-                    const auto* typeRecord = *reinterpret_cast<const uint16_t* const*>(record + 0x14);
-                    const int count = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_PrereqCount));
-                    if (team >= kTeamCount || !typeRecord || *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(g_PrereqTable)) == 0)
-                        return false;
-                    type = *typeRecord;
-                    return static_cast<int>(type) < count;
+                    WalkTeam(team, false);
+                    for (int type = 0; type < types; ++type)
+                        before[type] = live(type);
+                    cleared = true;
+                    for (int type = 0; type < types; ++type)
+                        live(type) = 0;
+                    WalkTeam(team, true);
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
-                    return false;
+                    g_RecountFailed = true;
+                    if (cleared)
+                        for (int type = 0; type < types; ++type)
+                            live(type) = before[type];
+                    Log(L"[AICREDIT] recount failed; the AI's live counts are left as the engine keeps them\n");
+                    return;
                 }
+                for (int type = 0; type < types; ++type)
+                    if (live(type) != before[type])
+                        Log(L"[AICREDIT] team=%d type=%d: the AI counted %d, it has %d\n", team, type, before[type], live(type));
             }
 
-            void __fastcall BuildingGoneHook(void* self, void* edx)
-            {
-                unsigned type = 0;
-                int team = 0;
-                if (self && ReadAttachment(self, type, team) && Skirmish::RunsAiTeam(team) && g_TypeCount(type, team) > 0)
-                {
-                    g_TypeRemove(type, team);
-                    Log(L"[AICREDIT] team=%d lost a building of type %u; %d left\n", team, type, g_TypeCount(type, team));
-                }
-                g_BuildAttachmentDtor(self, edx);
-            }
-
+            // Replaces the live-count call of the NUMBER_TO_HAVE row loop (cdecl, args
+            // type and team, result in eax; the caller pops 8 bytes).
             int __cdecl HaveRowCountHook(unsigned type, int team)
             {
                 const int count = g_TypeCount(type, team);
@@ -489,6 +531,8 @@ namespace BZROpenShim
                 }
                 // Every debit of this team happens inside this call (see the header).
                 const uint32_t debitsBefore = g_Debits[team];
+                if (rebalance && Skirmish::RunsAiTeam(team))
+                    RecountTeam(team);
                 g_GateTeam = rebalance ? team : -1;
                 g_OrigTick(aiPtr);
                 g_GateTeam = -1;
@@ -629,23 +673,19 @@ namespace BZROpenShim
                         g_TypeCount = reinterpret_cast<FnTypeCount>(fnTypeCount);
                         if (!HookEngine::BindEngineRows("AI lost orders", orderRows))
                             g_OrderCounts = g_OrderAllocated = 0;
-                        uint32_t fnRemove = 0, fnDtor = 0, dtorCall = 0;
-                        const HookEngine::EngineRow goneRows[] = {
+                        uint32_t fnAdd = 0, fnNextUnit = 0, fnNextBuilding = 0;
+                        const HookEngine::EngineRow recountRows[] = {
                             { "AiGameInitialised", &g_AiInitialised },
-                            { "AiTypeRemove", &fnRemove },
-                            { "AiBuildAttachmentDtorCall", &dtorCall },
+                            { "AiTypeTableReady", &g_TypeTableReady },
+                            { "AiAttachmentIterNext", &fnNextUnit },
+                            { "AiBuildingIterNext", &fnNextBuilding },
+                            { "AiTypeAdd", &fnAdd },
                         };
-                        if (HookEngine::BindEngineRows("AI lost buildings", goneRows))
+                        if (HookEngine::BindEngineRows("AI recount", recountRows))
                         {
-                            // The call's own target: the row guard pins its bytes, and
-                            // AIConstructionCounterRepair may already have detoured the entry.
-                            fnDtor = dtorCall + kDtorCallOffset + 5
-                                   + *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(dtorCall + kDtorCallOffset + 1));
-                            g_TypeRemove = reinterpret_cast<FnTypeRemove>(fnRemove);
-                            g_BuildAttachmentDtor = reinterpret_cast<FnAttachmentDtor>(fnDtor);
-                            if (!RedirectCallTarget(dtorCall + kDtorCallOffset, fnDtor,
-                                                    reinterpret_cast<uintptr_t>(&BuildingGoneHook)))
-                                Log(L"[AICREDIT] building destructor call not redirected; a destroyed building still counts\n");
+                            g_NextUnit = reinterpret_cast<FnAttachmentNext>(fnNextUnit);
+                            g_NextBuilding = reinterpret_cast<FnAttachmentNext>(fnNextBuilding);
+                            g_TypeAdd = reinterpret_cast<FnTypeAdd>(fnAdd);
                         }
                         if (!RedirectCallTarget(haveRow + kHaveRowCallOffset, fnTypeCount,
                                                 reinterpret_cast<uintptr_t>(&HaveRowCountHook)))

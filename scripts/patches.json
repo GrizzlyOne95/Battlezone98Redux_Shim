@@ -7515,16 +7515,22 @@
       "identity": "AI live object count of a prereq type, cdecl(type, team), plain ret: reads the per-team int in the 0x9C-stride AI type table that AiPrereqTable points at. Original target of the AiBuildHaveRowCountCall call. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
     },
     {
-      "name": "AiTypeRemove",
-      "address": "0x006A00F0",
+      "name": "AiTypeAdd",
+      "address": "0x0069FFF0",
       "expected": "55 8B EC 83 EC 10 C7 45 F8 00 00 00 00 0F B6 05 9A 0C 92 00 85 C0 75 05",
-      "identity": "AI live object count of a prereq type minus one, cdecl(type, team), plain ret; at zero it recomputes what the team can build. Counterpart of the add at 0x0069FFF0 that the BuildAttachment constructor calls. Stock calls it only from the UnitAttachment destructor. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
+      "identity": "AI live object count of a prereq type (and of the types it stands in for) plus one, cdecl(type, team), plain ret; a count that rises from zero recomputes what the team can build. Does nothing while AiTypeTableReady is 0. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
     },
     {
-      "name": "AiBuildAttachmentDtorCall",
-      "address": "0x006A1910",
-      "expected": "55 8B EC 51 89 4D FC 8B 4D FC E8 21 00 00 00 8B 45 08",
-      "identity": "BuildAttachment scalar deleting destructor: ecx = the attachment, the call at +0xA goes to AiBuildAttachmentDtor. AIStrandedCredit redirects that call to take the building out of the AI live count first (skirmish AI teams only); stock never does. Record = attachment+4: team byte at +0, type record pointer at +0x14 whose first word is the prereq type. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
+      "name": "AiBuildingIterNext",
+      "address": "0x006A3C70",
+      "expected": "55 8B EC 83 EC 10 8B 45 08 89 45 F8 C7 45 FC 00 00 00 00 8B 0D 74 7A 91",
+      "identity": "(iterator*), cdecl: next building attachment + 4, or 0; creates a missing attachment. Building twin of AiAttachmentIterNext, same iterator {int index, int kind = 1, int team or -1}. Returned record: team byte at +0, type record pointer at +0x14 whose first word is the prereq type. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
+    },
+    {
+      "name": "AiTypeTableReady",
+      "address": "0x00920C9A",
+      "kind": "data",
+      "identity": "byte: 1 once the AI prereq type table is built; AiTypeAdd and the recompute return at once while it is 0."
     },
     {
       "name": "AiBuildHaveRowCountCall",
