@@ -6,12 +6,14 @@ picked by "Automatic" on the Skirmish screen, with or without Campaign
 Reimagined.
 
 Grammar and semantics: Battlezone_Source BZ1/AIP_System_Analysis_Report.md and
-stock inst01.aip. Units come from the faction's Recycler and Factory. The Base
-account asks for a Constructor and Barracks: every unit takes a pilot and losses
+stock inst01.aip. Units come from the faction's Recycler and Factory. The plan
+asks for a Constructor and Barracks: every unit takes a pilot and losses
 do not give it back, so without Barracks the AI runs out of pilots early. Stock
 plans never ask a constructor for a building, but the planner supports it.
-Base is its own account because a row that cannot be built yet (Barracks with no
-Constructor) blocks the rows below it in the same account.
+The Constructor and first Barracks come before Scavengers 3-5: they cost no
+pilots, while a missing Economy unit holds back every other account, so an AI
+at 0 pilots that lost a Scavenger would otherwise never get its Barracks.
+The second Barracks is its own account, so it does not hold back Scavengers.
 
 Run: python tools/gen_skirmish_aips.py
 """
@@ -126,7 +128,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f["constructor"], "NUMBER_TO_HAVE", 1), (17, f["barracks"], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -141,7 +143,7 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2)])}
+{rows([(15, f["barracks"], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

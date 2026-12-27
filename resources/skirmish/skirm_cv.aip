@@ -67,7 +67,9 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
     20, "cvscav", NUMBER_TO_HAVE, 2;
     19, "cvmuf", NUMBER_TO_HAVE, 1;
-    18, "cvscav", NUMBER_TO_HAVE, 5;
+    18, "cvcnst", NUMBER_TO_HAVE, 1;
+    17, "cbbarr", NUMBER_TO_HAVE, 1;
+    16, "cvscav", NUMBER_TO_HAVE, 5;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -91,8 +93,7 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
-    17, "cvcnst", NUMBER_TO_HAVE, 1;
-    16, "cbbarr", NUMBER_TO_HAVE, 2;
+    15, "cbbarr", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];
