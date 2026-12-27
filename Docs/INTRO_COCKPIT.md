@@ -24,7 +24,8 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
 - The craft's cockpit stays loaded. The submeshes on its first-person node are switched off
   while the dash is up and on again after (the engine rewrites the object's own visibility flags every
   frame). Only submeshes found attached right now are touched.
-- Shown in the cockpit view only (`CurrentViewMode` 1), never on foot.
+- Shown in the cockpit view only (`CurrentViewMode` 1), never on foot or in cinematics. A scripted camera
+  leaves `CurrentViewMode` at 1, so the camera's own view (`ViewRecord` +8) must also be the cockpit (0).
 - The radar projection moves onto the dish after the stock layout builder ran
   (`radar_layout.cpp`); the builder lays it out afresh each frame, so nothing needs restoring.
 - Stock hull, ammo, scrap and pilot readouts yield through `ContextualHud::SetDashOwnership`, separate from the
