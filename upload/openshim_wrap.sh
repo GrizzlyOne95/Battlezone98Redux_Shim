@@ -56,7 +56,7 @@ CONF_FILE="$CONF_DIR/upload.conf"
 # check.  It was previously inlined in the meta.txt heredoc only, which is why
 # a tester running V4.91-harvest against a V4.92-arms repo went unnoticed until
 # somebody read a bundle's meta.txt after the fact (2026-08-12).
-WRAPPER_VERSION="OpenShim-upload-20261220-selfrefresh"
+WRAPPER_VERSION="OpenShim-upload-20261227-corelist"
 # Overwritten by every launch, so the previous session's copy is kept as
 # <name>.prelaunch.<ext> in the bundle. Keep in step with $PrelaunchLogFiles
 # in openshim_wrap.ps1.
@@ -469,9 +469,11 @@ collect_systemd_coredump() {
     echo "coredump_query_since_epoch=$query_start" >>"$meta"
     echo "coredump_query_until_epoch=$query_until" >>"$meta"
 
+    # The verb is required: "list" is only implied when nothing else follows, so
+    # without it coredumpctl takes the match for a verb and fails (#1900).
     if ! LC_ALL=C clean_env "$tool" --no-pager --no-legend --reverse \
             --since "@$query_start" --until "@$query_until" \
-            --field=COREDUMP_PID "COREDUMP_UID=$session_uid" >"$query_out" 2>"$query_err"; then
+            --field=COREDUMP_PID list "COREDUMP_UID=$session_uid" >"$query_out" 2>"$query_err"; then
         bounded_copy "$query_err" "$bundle/.coredump-query-bounded"
         cat "$bundle/.coredump-query-bounded" >>"$bundle/systemd-coredump.query.txt"
         if coredump_permission_error "$query_err"; then

@@ -30,6 +30,25 @@ has_arg() {
     return 1
 }
 
+# Like the real tool: the first argument that is not an option is the verb.
+verb=""
+skip_value=0
+for arg in "$@"; do
+    if (( skip_value )); then skip_value=0; continue; fi
+    case "$arg" in
+        --since|--until) skip_value=1 ;;
+        -*) ;;
+        *) verb="$arg"; break ;;
+    esac
+done
+case "$verb" in
+    ''|list|info|debug) ;;
+    *)
+        echo "Unknown command verb '$verb'." >&2
+        exit 1
+        ;;
+esac
+
 if [[ "$*" == *'--field=COREDUMP_PID'* ]]; then
     case "${FAKE_MODE:-match}" in
         match) printf '333\n222\n111\n' ;;
@@ -140,6 +159,7 @@ check_line "$CASE_DIR/systemd-coredump.query.txt" 'query_until_epoch=1115'
 [[ -s "$CASE_DIR/systemd-coredump.metadata.txt" ]] || { echo 'FAIL: metadata missing' >&2; failures=$((failures + 1)); }
 [[ -s "$CASE_DIR/systemd-coredump.backtrace.txt" ]] || { echo 'FAIL: backtrace missing' >&2; failures=$((failures + 1)); }
 grep -Fq -- '--since @995 --until @1115' "$FAKE_CALL_LOG" || { echo 'FAIL: bounded time query missing' >&2; failures=$((failures + 1)); }
+grep -Fq -- "--field=COREDUMP_PID list COREDUMP_UID=$(id -u)" "$FAKE_CALL_LOG" || { echo 'FAIL: list verb missing from the query' >&2; failures=$((failures + 1)); }
 
 # Truncated Linux comm is accepted only in combination with Wine/Proton.
 cat >"$test_root/truncated.info" <<'EOF'
@@ -213,6 +233,22 @@ OPENSHIM_COREDUMPCTL_BIN="$test_root/not-installed" \
     collect_systemd_coredump "$CASE_DIR" "$META" /games/BZR 1000 1100 abrupt-exit
 check_line "$META" 'coredump_capture=unavailable:coredumpctl-not-found'
 check_line "$META" 'coredump_match=not-attempted-capture-unavailable'
+
+# The fake above only knows what we taught it, so also run the same query
+# through the real tool where there is one. What it finds does not matter,
+# only that it accepts the arguments.
+if real_tool="$(command -v coredumpctl)"; then
+    new_case real_tool
+    OPENSHIM_COREDUMPCTL_BIN="$real_tool" \
+        collect_systemd_coredump "$CASE_DIR" "$META" /games/BZR 1000 1100 abrupt-exit
+    if grep -Fqx 'coredump_match=query-failed' "$META"; then
+        echo 'FAIL: the real coredumpctl refused the query:' >&2
+        cat "$CASE_DIR/systemd-coredump.query.txt" >&2
+        failures=$((failures + 1))
+    fi
+else
+    echo 'note: no coredumpctl here, real-tool query not checked'
+fi
 
 new_case clean
 OPENSHIM_COREDUMPCTL_BIN="$test_root/fake-coredumpctl" \
