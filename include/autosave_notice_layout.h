@@ -27,8 +27,10 @@ namespace BZROpenShim::AutoSaveNotice
         int textCentreX = 0, textTop = 0;
     };
 
+    // bottomLimit > 0 keeps the panel above that row (a dash in the way).
     // False when any input is unusable; the notice is then skipped.
-    inline bool ComputeLayout(int viewW, int viewH, float textW, float textH, Layout& out)
+    inline bool ComputeLayout(int viewW, int viewH, float textW, float textH, Layout& out,
+                              int bottomLimit = 0)
     {
         if (viewW <= 0 || viewH <= 0 || !(textW > 0.0f) || !(textH > 0.0f))
             return false;
@@ -38,7 +40,9 @@ namespace BZROpenShim::AutoSaveNotice
             static_cast<float>(viewW),
             (std::max)(kPanelWidthFraction * static_cast<float>(viewW), textW + textH));
         const float height = kPanelHeightInTextLines * textH;
-        const float bottom = static_cast<float>(viewH) * (1.0f - kBottomMarginFraction);
+        float bottom = static_cast<float>(viewH) * (1.0f - kBottomMarginFraction);
+        if (bottomLimit > 0)
+            bottom = (std::min)(bottom, static_cast<float>(bottomLimit));
         const float top = bottom - height;
         const float left = (static_cast<float>(viewW) - width) * 0.5f;
         if (top < 0.0f)

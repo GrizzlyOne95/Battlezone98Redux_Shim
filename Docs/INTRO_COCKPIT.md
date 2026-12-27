@@ -31,6 +31,7 @@ weapon list while the dash is up, for the film's empty view. Visual only, so it 
   mask EXU owns. The weapon list moves between the right pod's rings, as in the
   1998 beta (the film has none); `IntroFilmCleanView` hides it. The black plate behind the bars goes too, in both HUDs that
   draw one (`contextual_hud.cpp` stock, `legacy_hud.cpp` 1.5 style); it would cover the ball.
+- The "Game autosaved." message ends above the brow while the dash is up (`NoticeBottom`), clear of the scrap screen.
 - `HudOwnership::DashRadar` gives the stock radar the film's look: a pale grey mesh (over the player's own mesh
   colour), round dots for vehicles (`HudRadarVehicleRectCall`; buildings stay square, own numbered units keep their
   letters), and no stock compass letters, because the dash turns its own plates (mesh parts 6..9, placed by the vertex
