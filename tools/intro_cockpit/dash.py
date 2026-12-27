@@ -97,11 +97,12 @@ def grow(q, g, h=0):      # an outline with curved sides moves out square to its
 # the bars' lit outlines, measured in the film to about half a pixel: the outer sides flare to the top, the top edges sag
 HEAT = [(318.4, 541.9), (322.5, 543.2), (327, 544.6), (332, 546), (337, 547.1), (347, 548.5), (357, 549.6), (367.8, 550.3), (367.8, 590), (367.2, 627.6), (329.6, 627.6), (329.5, 611), (329.2, 600), (328.8, 590), (328, 583), (326.9, 576), (325.5, 569), (323.8, 562), (321.9, 555), (320.1, 548.5)]
 COLD = [(520.4, 554.2), (527, 554.6), (535, 554.5), (541, 554.2), (547, 553.5), (552, 552.6), (558.4, 551), (557.6, 557), (556.7, 563), (555.2, 569), (553.8, 576), (552.8, 583), (552, 590), (551.2, 597), (550.6, 604), (550, 612), (549.4, 622.6), (521.6, 622.6), (521.3, 597), (520.6, 576)]
+RIM = 3.
 def pane(name, q, w, col, h=.009, t=0, gap=.4):
-    mid = lambda x: grow(q, gap + (w - gap) * x, t * x); loft(name + "_frame", [C(mid(1), -.012), C(mid(1), h - .0045), C(mid(.90), h - .0012), C(mid(.72), h), C(mid(.55), h - .0012), C(mid(.47), h - .0036), C(mid(.12), h - .0050), C(mid(0), h - .0068), C(mid(0), -.012)], "bronze", wrap=True, smooth=35, hi="j"); loft(name, [C(grow(q, .6), -.010), C(grow(q, .6), .0)], col)
-loft("console", [C([(278, 505), (325, 518), (372, 528), (514, 528), (560, 518), (604, 508), (610, 646), (278, 646)], o) for o in (-.075, -.004)], "bronze")
+    mid = lambda x: grow(q, gap + (w - gap) * x, t * x); loft(name + "_frame", [C(mid(1), -.012), C(mid(1), h - .0045), C(mid(.90), h - .0012), C(mid(.72), h), C(mid(.55), h - .0012), C(mid(.47), h - .0036), C(mid(.12), h - .0050), C(mid(0), h - .0068), C(mid(0), -.012)], "bronze", wrap=True, smooth=35, hi="j"); loft(name, [C(grow(q, .6), -.010), C(grow(q, .6), .0)] + ([C(grow(q, .6 - RIM), .0)] if name != "screen" else []), col)      # the bars get a second outline inside the first: export.py writes the distance to the edge there, for the shader's soft edge
+loft("console", [C([(278, 505), (325, 518), (372, 528), (514, 528), (560, 518), (604, 508), (612, 668), (278, 668)], o) for o in (-.075, -.004)], "bronze")
 pane("screen", [(382, 551), (501, 551), (501, 623), (382, 623)], 7.2, "screen", t=7); pane("bar_heat", grow(HEAT, -.6), 6.2, "green", gap=1.8); pane("bar_cold", grow(COLD, -.6), 6.2, "white", gap=1.8)
-loft("knee", [C([(292, 648), (612, 648), (640, 760), (280, 760)], o) for o in (-.11, -.035)], "black"); push(1.06, "console", "screen", "bar_", "knee")      # behind the brow's low edge all along
+loft("knee", [C([(292, 670), (612, 670), (640, 760), (280, 760)], o) for o in (-.11, -.035)], "black"); push(1.06, "console", "screen", "bar_", "knee")      # behind the brow's low edge all along
 # two trims. The lower one lies on the brow's low edge and covers every joint under it: out from behind the radar ring, over the console, over the top of the fin, and thins out into the brow in front of the ball.
 # The upper one runs together with it at the right. No end is in the open
 S_ = smooth(LIP, 8); low = lambda u: (float(np.interp(u, S_[:, 0], S_[:, 3])), float(np.interp(u, S_[:, 0], S_[:, 4])))
