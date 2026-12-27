@@ -84,7 +84,7 @@
 // Recount (skirmish AI teams only, same reason): the engine adds a building to the
 // AI's live count and never takes it out, so a destroyed factory still counts. After a
 // save is loaded it adds every object twice, so the AI believes it has double what it
-// has. Before each planner tick the team's live counts are counted afresh with the
+// has. Once a second, before a planner tick, the team's live counts are counted afresh with the
 // engine's own object walk.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
@@ -176,6 +176,7 @@ namespace BZROpenShim
             uint32_t g_AiInitialised = 0;
             uint32_t g_TypeTableReady = 0;
             bool g_RecountFailed = false;
+            float g_RecountTime[kTeamCount] = {};
             constexpr int kMaxCountedTypes = 1024;
             constexpr int kPrereqLive = 0x1C; // int per team in a type record (AiTypeCount)
             uint32_t g_OrderCounts = 0;    // int* [16] by team, indexed by type; 0 = unavailable
@@ -532,7 +533,16 @@ namespace BZROpenShim
                 // Every debit of this team happens inside this call (see the header).
                 const uint32_t debitsBefore = g_Debits[team];
                 if (rebalance && Skirmish::RunsAiTeam(team))
-                    RecountTeam(team);
+                {
+                    // The planner runs up to 60 times a second; a recount recomputes what
+                    // the team can build. Either direction: a loaded save moves time back.
+                    const float now = g_GameTime();
+                    if (now - g_RecountTime[team] >= 1.0f || now < g_RecountTime[team])
+                    {
+                        g_RecountTime[team] = now;
+                        RecountTeam(team);
+                    }
+                }
                 g_GateTeam = rebalance ? team : -1;
                 g_OrigTick(aiPtr);
                 g_GateTeam = -1;
