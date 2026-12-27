@@ -192,6 +192,7 @@
     <ClCompile Include="src\patches\hud_gauge_overlay.cpp" />
     <ClCompile Include="src\patches\hud_visibility.cpp" />
     <ClCompile Include="src\patches\intro_cockpit.cpp" />
+    <ClCompile Include="src\patches\intro_radar_grid.cpp" />
     <ClCompile Include="src\patches\photo_mode.cpp" />
     <ClCompile Include="src\patches\kill_ticker.cpp" />
     <ClCompile Include="src\patches\offline_display_message.cpp" />
@@ -613,6 +614,8 @@
     <ClInclude Include="include\hud_visibility_policy.h" />
     <ClInclude Include="include\intro_cockpit.h" />
     <ClInclude Include="include\intro_cockpit_policy.h" />
+    <ClInclude Include="include\intro_radar_grid.h" />
+    <ClInclude Include="include\intro_radar_grid_policy.h" />
     <ClInclude Include="include\photo_mode.h" />
     <ClInclude Include="include\photo_mode_policy.h" />
     <ClInclude Include="include\hud_gauge_overlay.h" />

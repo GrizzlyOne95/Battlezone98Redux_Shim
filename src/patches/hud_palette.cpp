@@ -2,6 +2,7 @@
 #include "contextual_hud.h"
 #include "BZROpenShim.h"
 #include "hud_palette_policy.h"
+#include "intro_radar_grid.h"
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -75,7 +76,11 @@ namespace BZROpenShim::HudPalette
                 }
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
-            __try { reinterpret_cast<Grid>(g_grid)(viewport, grid); }
+            __try
+            {
+                if (!(changed && ContextualHud::RadarOnDash() && IntroRadarGrid::Draw(grid, *slot)))
+                    reinterpret_cast<Grid>(g_grid)(viewport, grid);
+            }
             __finally { if (changed) *slot = saved; }
         }
 
