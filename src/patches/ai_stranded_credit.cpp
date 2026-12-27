@@ -149,6 +149,9 @@ namespace BZROpenShim
             uint32_t g_PilotTeams = 0;   // Team* [16]
             FnUnitPilotCost g_UnitPilotCost = nullptr;
             FnTeamPilots g_TeamPilots = nullptr;
+            using FnTypeCount = int(__cdecl*)(unsigned type, int team);
+            FnTypeCount g_TypeCount = nullptr;
+            constexpr uint32_t kHaveRowCallOffset = 0xC; // row start -> E8 of the count call
             int g_GateTeam = -1;         // team whose planner tick is running, else -1
             constexpr float kPilotLogSeconds = 60.0f;
             float g_PilotLogTime[kTeamCount] = {}; // game time of the last pilot line per team, 0 = none
@@ -217,6 +220,16 @@ namespace BZROpenShim
                     Log(L"[AICREDIT] team=%d waits for pilots (has %d, next unit needs %d); its build credit is kept\n", team, have, need);
                 }
                 return Policy::kUnbuildableCost;
+            }
+
+            // Replaces the live-count call of the NUMBER_TO_HAVE row loop (cdecl, args
+            // type and team, result in eax; the caller pops 8 bytes).
+            int __cdecl HaveRowCountHook(unsigned type, int team)
+            {
+                const int count = g_TypeCount(type, team);
+                int need = 0, have = 0;
+                const int gate = g_GateTeam;
+                return Policy::RowCount(count, gate >= 0 && UnitLacksPilots(gate, type, need, have));
             }
 
             // Why an expired stall moved nothing (NoMoveLog reasons; 0 is reserved).
@@ -441,7 +454,7 @@ namespace BZROpenShim
             bool InstallHooks()
             {
                 uint32_t fnTick = 0, fnCost = 0, fnTime = 0, fnDistribute = 0, fnDebit = 0;
-                uint32_t fnUnitTypeAt = 0, fnPilotCost = 0, fnPilots = 0;
+                uint32_t fnUnitTypeAt = 0, fnPilotCost = 0, fnPilots = 0, fnTypeCount = 0, haveRow = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AiBuildPlannerTick", &fnTick },
                     { "AiBuildCostOfObject", &fnCost },
@@ -456,6 +469,8 @@ namespace BZROpenShim
                     { "TeamPointerTable", &g_PilotTeams },
                     { "BuildPilotCost", &fnPilotCost },
                     { "HudFadeGetPilots", &fnPilots },
+                    { "AiTypeCount", &fnTypeCount },
+                    { "AiBuildHaveRowCountCall", &haveRow },
                 };
                 if (!HookEngine::BindEngineRows("AI stranded credit", rows))
                     return false;
@@ -495,6 +510,13 @@ namespace BZROpenShim
                                                sizeof(kCostOfObjectPrologue), kCostOfObjectPrologue, sizeof(kCostOfObjectPrologue),
                                                reinterpret_cast<void* volatile*>(&g_OrigCost)))
                         Log(L"[AICREDIT] CostOfObject detour failed; pilot gate off\n");
+                    else
+                    {
+                        g_TypeCount = reinterpret_cast<FnTypeCount>(fnTypeCount);
+                        if (!RedirectCallTarget(haveRow + kHaveRowCallOffset, fnTypeCount,
+                                                reinterpret_cast<uintptr_t>(&HaveRowCountHook)))
+                            Log(L"[AICREDIT] plan row call not redirected; a pilot-short unit still holds back lower rows\n");
+                    }
                 }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),
                                            sizeof(kPlannerTickPrologue), kPlannerTickPrologue, sizeof(kPlannerTickPrologue),

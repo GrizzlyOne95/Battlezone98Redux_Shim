@@ -195,6 +195,8 @@ namespace
         Check(!P::LacksPilots(1, 1), "exactly enough pilots: buys, as StartBuild does");
         Check(!P::LacksPilots(0, 0), "a unit without pilot cost is never held back");
         Check(!P::LacksPilots(0, -1), "no pilot cost, negative pool: still buys");
+        Check(P::RowCount(4, false) == 4, "with pilots a row keeps its real count");
+        Check(P::RowCount(4, true) + 1 > 1000, "without pilots the row does not hold back the plan");
     }
 
     void TestPilotShortNodeGetsNoCredit()

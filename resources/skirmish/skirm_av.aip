@@ -60,16 +60,14 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
     "Economy", 30, 30;
     "Defense", 15, 20;
     "Offense", 55, 60;
-    "Base", 15, 20;
+    "Base", 30, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
     20, "avscav", NUMBER_TO_HAVE, 2;
     19, "avmuf", NUMBER_TO_HAVE, 1;
-    18, "avcnst", NUMBER_TO_HAVE, 1;
-    17, "abbarr", NUMBER_TO_HAVE, 1;
-    16, "avscav", NUMBER_TO_HAVE, 5;
+    18, "avscav", NUMBER_TO_HAVE, 5;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -94,7 +92,8 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
-    15, "abbarr", NUMBER_TO_HAVE, 2;
+    17, "avcnst", NUMBER_TO_HAVE, 1;
+    16, "abbarr", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

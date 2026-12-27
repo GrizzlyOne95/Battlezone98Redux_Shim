@@ -739,6 +739,7 @@ AIConstructionCounterRepair = 0
 ; takes the build credit, then refuses the build, so an AI that ran out of
 ; pilots lost its credit and never built again, even after pilots came back.
 ; Now it keeps the credit and builds the unit once it has the pilots.
+; Meanwhile the plan moves on to what needs no pilots, such as a Barracks.
 ; Accepted: boolean. Default: ON. This key decides in single player only. In a
 ; network game the fix runs only when the mission opts in on every machine (SDK
 ; OpenShimSetAiStrandedCreditAllowedInNetwork, EXU exu.AllowAiStrandedCredit),

@@ -57,6 +57,12 @@ namespace BZROpenShim
             return a >= 1 && a < kAccounts;
         }
 
+        // A NUMBER_TO_HAVE row counts as met while its unit lacks pilots, so the rows
+        // below it (Constructor, Barracks) are planned. Leaves room to add the
+        // under-construction count.
+        constexpr int kRowMetCount = 1000000;
+        inline int RowCount(int count, bool lacksPilots) { return lacksPilots ? kRowMetCount : count; }
+
         inline Plan Compute(const int (&credit)[kAccounts], const Node* nodes, int nodeCount)
         {
             Plan plan;

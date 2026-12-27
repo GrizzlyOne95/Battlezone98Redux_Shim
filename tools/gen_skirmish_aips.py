@@ -10,10 +10,11 @@ stock inst01.aip. Units come from the faction's Recycler and Factory. The plan
 asks for a Constructor and Barracks: every unit takes a pilot and losses
 do not give it back, so without Barracks the AI runs out of pilots early. Stock
 plans never ask a constructor for a building, but the planner supports it.
-The Constructor and first Barracks come before Scavengers 3-5: they cost no
-pilots, while a missing Economy unit holds back every other account, so an AI
-at 0 pilots that lost a Scavenger would otherwise never get its Barracks.
-The second Barracks is its own account, so it does not hold back Scavengers.
+Scavengers come first; Constructor and Barracks then build up pilots alongside
+the army from the Base account, which is separate so a Barracks that cannot be
+placed holds back nothing else. They cost no pilots, and OpenShim's pilot gate
+(AIStrandedCredit) skips units the AI has no pilots for, so at 0 pilots the
+plan goes straight to them.
 
 Run: python tools/gen_skirmish_aips.py
 """
@@ -123,12 +124,12 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
     "Economy", 30, 30;
     "Defense", 15, 20;
     "Offense", 55, 60;
-    "Base", 15, 20;
+    "Base", 30, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f["constructor"], "NUMBER_TO_HAVE", 1), (17, f["barracks"], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -143,7 +144,7 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(15, f["barracks"], "NUMBER_TO_HAVE", 2)])}
+{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

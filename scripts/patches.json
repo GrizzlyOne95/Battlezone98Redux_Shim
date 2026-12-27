@@ -7509,6 +7509,18 @@
       "identity": "AIBuild_CostOfObject(type) cdecl (FUN_00690D20): scrap cost of a build-list node type (unit +0x20, building ushort +0x56; 1000000000 if neither). FUN_00690FC0 consumes a node only when this cost <= the node's account credit (AI struct +0xBC + account*4). Read-only getter; TraceAIBuildLedger calls it for the C/N dump. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-11-30."
     },
     {
+      "name": "AiTypeCount",
+      "address": "0x006A0210",
+      "expected": "55 8B EC 0F B7 45 08 69 C8 9C 00 00 00 03 0D E8 B7 CE 02 0F BE 55 0C 8B 44 91 1C 5D C3",
+      "identity": "AI live object count of a prereq type, cdecl(type, team), plain ret: reads the per-team int in the 0x9C-stride AI type table that AiPrereqTable points at. Original target of the AiBuildHaveRowCountCall call. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
+    },
+    {
+      "name": "AiBuildHaveRowCountCall",
+      "address": "0x006912E6",
+      "expected": "8B 55 08 0F B6 02 50 0F B7 4D FC 51 E8",
+      "identity": "NUMBER_TO_HAVE row loop of the AIP planner: pushes team and type, then calls AiTypeCount at +0xC; the result plus the under-construction count is compared with the wanted number, and a short row stops the lower priorities. Reached only from the planner tick (AiBuildPlannerTick). AIStrandedCredit redirects the call so a unit the team has no pilots for does not hold back the rows below it. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-27."
+    },
+    {
       "name": "AiBuildPlannerTick",
       "address": "0x006927B0",
       "expected": "55 8B EC 83 EC 08 8B 45 08 50 E8",
