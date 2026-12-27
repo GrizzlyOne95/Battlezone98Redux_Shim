@@ -19,6 +19,14 @@ namespace
         Check(DishOnScreen(0, 1080).radius == 0 && DishOnScreen(1920, -1).radius == 0, "no picture, no dish");
     }
 
+    void TestView()
+    {
+        Check(InCockpitView(1, 0), "cockpit view shows the dash");
+        Check(!InCockpitView(1, 5), "a scripted camera hides it, whatever the view key says");
+        Check(!InCockpitView(0, 0), "cockpit switched off hides it");
+        Check(!InCockpitView(1, 3) && !InCockpitView(1, 7), "satellite and chase cameras hide it");
+    }
+
     void TestNotice()
     {
         Check(std::abs(NoticeBottomOnScreen(900) - 635) <= 1, "messages end above the brow at 900p");
@@ -188,7 +196,7 @@ namespace
 
 int main()
 {
-    TestDish(); TestFraction(); TestNotice();
+    TestDish(); TestFraction(); TestView(); TestNotice();
     TestWeaponList(); TestBall(); TestIntoCraft(); TestRates(); TestStatic(); TestWarnings(); TestHiddenParts(); TestKey();
     if (OpenShimTest::FailureCount() != 0)
     {

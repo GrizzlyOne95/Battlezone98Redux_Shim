@@ -50,7 +50,7 @@ namespace BZROpenShim::IntroCockpit
         constexpr const char* kMesh = "osh_film_dash.mesh";
         constexpr const char* kMaterial = "osh_film_dash";
         constexpr const char* kGroup = "OpenShimFilmCockpit";
-        constexpr int kCockpitViewMode = 1;
+        constexpr uintptr_t kCurrentViewOffset = 8;    // View_Record.Current_View
         constexpr uintptr_t kRenderOwnerOffset = 0xF0;
         constexpr uintptr_t kCockpitNodeOffset = 0xC8;
         constexpr unsigned kMaxParts = 128;
@@ -117,6 +117,7 @@ namespace BZROpenShim::IntroCockpit
         bool g_on = false;
         int g_startOn = -1;
         uint32_t g_viewModeAddr = 0;
+        uint32_t g_viewRecordAddr = 0;
         void* g_scene = nullptr;
         void* g_node = nullptr;
         void* g_entity = nullptr;
@@ -172,7 +173,7 @@ namespace BZROpenShim::IntroCockpit
             o.fragmentParameters = ResolveOgreProc<FnShared>("?getFragmentProgramParameters@Pass@Ogre@@QBE?AV?$SharedPtr@VGpuProgramParameters@Ogre@@@2@XZ");
             o.findConstant = ResolveOgreProc<FnFind>("?_findNamedConstantDefinition@GpuProgramParameters@Ogre@@QBEPBUGpuConstantDefinition@2@ABV" OS_STR "_N@Z");
             o.setVector4 = ResolveOgreProc<FnSetVector4>("?setNamedConstant@GpuProgramParameters@Ogre@@QAEXABV" OS_STR "ABVVector4@2@@Z");
-            const HookEngine::EngineRow rows[] = { {"CurrentViewMode", &g_viewModeAddr} };
+            const HookEngine::EngineRow rows[] = { {"CurrentViewMode", &g_viewModeAddr}, {"ViewRecord", &g_viewRecordAddr} };
             const bool ok = o.attachedCount && o.attachedAt && o.entityTables[0] && o.entityTables[1] && o.entityTables[2] &&
                 o.subCount && o.subAt && o.subVisible && o.subSetVisible && o.getQueue && o.setQueue &&
                 o.setFlags && o.setCastShadows && o.orientation && o.groups && o.groupExists && o.createGroup && o.addLocation &&
@@ -254,10 +255,12 @@ namespace BZROpenShim::IntroCockpit
         {
             craft = node = nullptr;
             const uintptr_t slot = EngineGlobals::UserObjectSlot();
-            if (!slot || !g_viewModeAddr) return false;
+            if (!slot || !g_viewModeAddr || !g_viewRecordAddr) return false;
             __try
             {
-                if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(g_viewModeAddr)) != kCockpitViewMode) return false;
+                const int keyMode = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_viewModeAddr));
+                const int camera = *reinterpret_cast<const int*>(static_cast<uintptr_t>(g_viewRecordAddr) + kCurrentViewOffset);
+                if (!Policy::InCockpitView(keyMode, camera)) return false;
                 craft = *reinterpret_cast<void* const*>(slot);
                 if (!craft) return false;
                 const uintptr_t owner = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<uintptr_t>(craft) + kRenderOwnerOffset);
