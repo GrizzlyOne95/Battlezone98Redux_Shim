@@ -9,7 +9,8 @@
 // FUN_004624F0 +0x208). On a guest's remote copy of a host building +0x204
 // stays at max while the health ratio +0x200 is synced, so the pick is
 // rejected. Only the current-health call at 0x004730F3 is redirected; the
-// stock accessor is untouched.
+// stock accessor is untouched. remote_building_health.cpp now corrects +0x204
+// itself; this gives the same answer with or without that.
 
 #include "armory_repair_pick.h"
 

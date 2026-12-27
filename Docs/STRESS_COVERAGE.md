@@ -24,6 +24,7 @@ Key = first cell of the row up to its first ` (`.
 | Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
+| Current health of other players' buildings | none:needs a second player and a damaged building; coopflow/scenarios/coop-building-sync.ps1 covers it |
 | Private chat line bounds | none:needs a second player who sends a private line over 99 characters; Run-BZRMpBugs.ps1 -Case PrivateChat covers it |
 | Missing-asset and missing-path crash guards | none:only an order or ODF that crashes stock reaches them |
 | Mesh parts with no bone assignments | none:only a mesh that crashes stock reaches it |
