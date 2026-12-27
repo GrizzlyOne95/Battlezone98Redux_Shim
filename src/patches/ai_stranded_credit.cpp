@@ -83,9 +83,8 @@
 //
 // Recount (skirmish AI teams only, same reason): the engine adds a building to the
 // AI's live count and never takes it out, so a destroyed factory still counts. After a
-// save is loaded it adds every object twice, so the AI believes it has double what it
-// has. Once a second, before a planner tick, the team's live counts are counted afresh with the
-// engine's own object walk.
+// save is loaded it counts every building twice. Once a second, before a planner tick,
+// the team's live counts are counted afresh with the engine's own object walk.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
