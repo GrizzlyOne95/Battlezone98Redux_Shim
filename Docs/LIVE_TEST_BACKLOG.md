@@ -20,7 +20,7 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 
 | Feature | PR / branch | Checklist | Fixture needed | Still UNVERIFIED |
 |---|---|---|---|---|
-| Sky horizon haze (`SkyHorizonHaze`) | `feature/sky-horizon-haze` (base main) | `Docs/SKY_HORIZON_HAZE.md` | none (`fgm0658` start view, `capture_sky_haze.ps1`) | All: haze on/off A/B with VolumetricFog on and off; colour match against the fogged hills; no sky seam |
+| Sky horizon haze (`SkyHorizonHaze`) | `feature/sky-horizon-haze` (base main) | `Docs/SKY_HORIZON_HAZE.md` | none (`fgm0658` start view, `capture_sky_haze.ps1`) | 2026-12-27: active, no seam, but no visible on/off difference on `fgm0658`; decide whether it is worth keeping. `Docs/live_tests/2026-12-27-menu-and-option-rows.md` |
 | Satellite follow camera (`RtsFollowCamera`, Shift+C) | #900, `agent/follow-camera` (base main) | `Docs/RTS_COMMANDS.md` 11b | Partly done 2026-12-16 (`lcbench_view`): follows a moving unit, ends when it dies | Done 2026-12-16 (GOG, background, `lcbench_view`, `lcbench_follow`). Open: mouse panning while following |
 | Radar order pings (`RtsRadarPings`) | #903, `agent/radar-order-pings` (base #900) | `Docs/RTS_MARKERS.md` 13 | none | Partly done 2026-12-16 (GOG, background, `lcbench_rts`, DX11 and DX9): the ring shows at the right spot for a Go To and at the player for Follow Me. Open: orders beyond radar range, other radar views. Known cosmetic: rim-clamped ring spills a few pixels past the radar disc |
 | Person orders (`RtsPersonOrders`) | `feat/person-orders` (base main) | `Docs/RTS_COMMANDS.md` 11e | own soldiers and a pilot on foot near an empty craft | Done 2026-12-01 (background, Lua orders on lcbench): install, slot hook, active=1; a soldier's Go To moved it 55 m; a pilot 140 m out sent Go To the empty craft got in; a Follow pilot 21 m from it stayed out 60 s. By key 2026-12-16 (`lcbench_persons`): crosshair Select, Go to, Follow Me, X and J pass. Open: satellite click and drag, Attack and Defend, mixed person + tank selection |
@@ -34,7 +34,7 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 | Co-op team skins on GPU-skinned craft (fix is in Campaign Reimagined) | Battlezone98Redux_CampaignReimagined#783 | host in camo, each guest in their own tint, both again after a respawn | two-player co-op session | Done 2026-12-16 on one tank with a stand-in co-op table |
 | Own ship paint in co-op (`OpenShimSetCraftPaint`, `OpenShimGetLocalCraftPaint`) | #1586, EXU #221, CR #787 | `Docs/SP_PLAYER_PAINT.md` "Co-op" | Two clients, DX11 Enhanced: `coop-paint` scenario with `-LobbyHook coopflow\lobby-paint.ps1`, also with `COOP_PAINT_GUEST=1` | Partly done 2026-12-17: both directions, pilot on foot, damaged craft left behind and changing craft pass on two local clients. Open: a real two-PC game |
 | Player Paint tint skins | #920, `agent/sp-paint` | `Docs/SP_PLAYER_PAINT.md` live checklist (8 points) | SP, Enhanced renderer on D3D11; Player Paint set to Red, Blue and Gold in turn; a walker and a ship change mid-mission | Partly done 2026-12-16 (`lcbench_view`): Red, Blue and Gold render, only on the player's ship. Walker and ship change pass (`lcbench_paintparade`). Open: Stock restores the stock look, teardown leaves no tint |
-| CR gun tower blue-white stabber | CR #565, `feat/nsdf-tower-stabber` | CR PR #565 body | CR mission with NSDF (`abtowe`) and Black Dog (`bbtowe`) gun towers firing at the player | Not started. Open: shot and flash read blue-white (not green), flash position on the Black Dog tower model (offset estimated), shared crordsps atlas tint on the shot, Black Dog tower shot now a projectile |
+| CR gun tower blue-white stabber | CR #565, `feat/nsdf-tower-stabber` | CR PR #565 body | CR mission with NSDF (`abtowe`) and Black Dog (`bbtowe`) gun towers firing at the player | Done 2026-12-27: PASS in co-op (blue-white, flash on the Black Dog muzzle). `Docs/live_tests/2026-12-27-menu-and-option-rows.md` |
 | Hitmarker kill flash | #922, `agent/hitmarker-kill-flash` | `Docs/HUD_FEEDBACK.md` kill flash step | SP, `HitMarkers=1`, any HitMarkerColor other than the default | Done 2026-12-16 (`lcbench_view`), marker redrawn in #1563. Open: a hit right after a kill stays red, snipe and splash kills, multiplayer |
 | Graphics quality presets (Options > Video > Quality Preset) | issue #1478, PR #1484 (merged) | `Docs/QUALITY_PRESETS.md` live checklist (15 steps) | Backup of `openshim.ini`; DX11 Enhanced, then DX9 | Partly done 2026-12-16 (GOG, DX11, 1600x900, background): steps 1, 3-7, 9-11 and 13 pass. Open: 2 (hover text needs a real cursor), 8, 12 |
 | Database screen | #923, `agent/database` (stacked on #921) | `Docs/DATABASE_SCREEN.md` live checklist (16 steps) | SP shell, stock Redux with Red Odyssey content; then a test mod shipping `oshdb.cfg`; DX11 and DX9 | Mostly done 2026-12-16 (GOG, DX11, 1600x900, background): button, every tab, previews, paging, briefings, Back, Esc, reopening and Red Odyssey content pass. Open: mod override merge, wide and 4:3 screens, theme presets |
@@ -52,7 +52,7 @@ were not all searched for results; check the PR before writing a test.
 | Feature | Key | Status |
 |---|---|---|
 | Camera shake setting | `[Display] CameraShake` | Earthquake part done 2026-12-17 (`lcbench_camshake`). Day Wrecker blast and collision (Off) pass too. Open: collision in Reduced, Thumper, chase view, save/load, network game |
-| Run Benchmark | | Implemented, unit tested; live test pending |
+| Run Benchmark | Done 2026-12-27 from the menu with CR: PASS. Open: stock `demo01`, command line. `Docs/live_tests/2026-12-27-menu-and-option-rows.md` |
 | VSync | `[Graphics] VSync` | Ogre.cfg rewrite live-tested 2026-12-17. Open: seen on a screen slower than the game runs |
 | Loading picture fallback | | Implemented, live test pending |
 | Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
@@ -74,7 +74,7 @@ were not all searched for results; check the PR before writing a test.
 | Tugs pick up piloted craft | `[Gameplay] TugPiloted` | FAILED 2026-12-27: offered but never picked up, #1929. `Docs/live_tests/2026-12-27-backlog-sweep.md` |
 | FPS-style pilot aiming | `[Gameplay] PilotFpsAim` | Implemented, unit tested; not live-tested (#1619) |
 | Tuggable buildings | `[BuildingClass] tuggable` | Single player done 2026-12-16 (`lcbench_tug`). Open: network games |
-| Remote pose hold | `OpenShimHoldRemotePose` | Implemented, not live-tested |
+| Remote pose hold | `OpenShimHoldRemotePose` | Done 2026-12-27: PASS on two local clients (`coop-remote-pose-hold`). `Docs/live_tests/2026-12-27-menu-and-option-rows.md` |
 | MP match modifiers | `[Network] MpScrapMultiplier` | Sync PASS 2026-12-27 (ini x5/x3, both peers latched). Open: in-match amounts, button cycling, mismatch peer. `Docs/live_tests/2026-12-27-backlog-sweep.md` |
 | Master volume and mono audio | `[Audio] MasterVolume` | 50%, 0% and Mono pass 2026-12-16 (`lcbench_audio`). Open: changing them live in Options, music and videos, Wine/Proton |
 
