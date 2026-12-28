@@ -605,7 +605,7 @@ namespace
         uint32_t wsaError,
         const uint8_t* payload);
 
-    void Logf(const char* fmt, ...)
+    void LogfUnchecked(const char* fmt, ...)
     {
         if (!g_Config.logging)
             return;
@@ -616,7 +616,7 @@ namespace
         va_end(args);
     }
 
-    void LogReorderf(const char* fmt, ...)
+    void LogReorderfUnchecked(const char* fmt, ...)
     {
         if (!g_Config.logging || !g_Config.logPacketReorder)
             return;
@@ -626,6 +626,13 @@ namespace
         LogShimVA(LogLevel::Info, "net", fmt, args);
         va_end(args);
     }
+
+    // MSVC checks format strings only on CRT calls, so each call is also seen by
+    // a never-evaluated printf. A mismatched argument is then a build error
+    // instead of a wild pointer read at run time (#1951).
+#pragma warning(error : 4473 4474 4475 4476 4477 4478)
+#define Logf(...) (static_cast<void>(sizeof(std::printf(__VA_ARGS__))), LogfUnchecked(__VA_ARGS__))
+#define LogReorderf(...) (static_cast<void>(sizeof(std::printf(__VA_ARGS__))), LogReorderfUnchecked(__VA_ARGS__))
 
     std::string GetGameDir()
     {
@@ -4787,8 +4794,8 @@ namespace
             LogRouteEvent("connect", s, name, namelen, false, err, false);
             Logf("[OpenShimNet] sid=%u connect %s sock=0x%08X addr=%s err=%d",
                 GetSocketId(s),
-                static_cast<unsigned>(s),
                 IsPendingConnectError(err) ? "pending" : "failed",
+                static_cast<unsigned>(s),
                 FormatSockaddr(name, namelen).c_str(),
                 err);
             if (g_RealWSASetLastError)
@@ -4812,8 +4819,8 @@ namespace
             LogRouteEvent("WSAConnect", s, name, namelen, false, err, false);
             Logf("[OpenShimNet] sid=%u WSAConnect %s sock=0x%08X addr=%s err=%d",
                 GetSocketId(s),
-                static_cast<unsigned>(s),
                 IsPendingConnectError(err) ? "pending" : "failed",
+                static_cast<unsigned>(s),
                 FormatSockaddr(name, namelen).c_str(),
                 err);
             if (g_RealWSASetLastError)
