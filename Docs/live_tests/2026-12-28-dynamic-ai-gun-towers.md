@@ -15,4 +15,4 @@
 - **Not covered:** an NSDF AI (same buildings and Constructor as the Black Dogs), other
   maps, two AI teams, play without Campaign Reimagined, whether the towers stand where
   attacks come from (the planner takes the first free spot near the base centre).
-- **PR, test mission:** #@@PR@@, `duelstrt`
+- **PR, test mission:** #1959, `duelstrt`
