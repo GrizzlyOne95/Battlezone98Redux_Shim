@@ -218,7 +218,7 @@ namespace BZROpenShim
             float interval = 0.0f;
         };
 
-        // The game difficulty (-1) counts as Medium.
+        // -1 means the game difficulty; the caller resolves it. Unresolved counts as Medium.
         inline Bonus BonusFor(int difficulty)
         {
             static const float kAmount[] = { 0.0f, 0.0f, 1.0f, 1.5f, 2.0f };
@@ -240,12 +240,22 @@ namespace BZROpenShim
         public:
             void Clear() { m_started = false; }
 
+            // A loaded save waits a full interval, so reloading earns nothing.
+            void StartLoaded(float now, float interval)
+            {
+                if (!std::isfinite(now))
+                    return;
+                m_started = true;
+                m_now = now;
+                m_due = now + interval;
+            }
+
             // True when a payment is due.
             bool Tick(float now, float interval)
             {
                 if (!std::isfinite(now))
                     return false;
-                // First call, or the game clock went back: a new mission or a loaded save.
+                // First call, or the game clock went back.
                 if (!m_started || now < m_now)
                 {
                     m_started = true;
