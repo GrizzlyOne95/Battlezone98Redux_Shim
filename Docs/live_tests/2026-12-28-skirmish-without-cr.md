@@ -29,4 +29,4 @@
   tested ones by the same two tanks), a player who attacks, Very Easy in game, a beaten
   AI in a three-sided game (code review only), Steam. The plans and the bonus were tested
   together, so the gain from each alone is not known.
-- **PR, test mission:** #PRNUM, `multst01`
+- **PR, test mission:** #1964, `multst01`
