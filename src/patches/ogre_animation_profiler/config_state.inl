@@ -163,7 +163,6 @@ namespace BZROpenShim
         using FnHardwareBufferLock = void*(__thiscall*)(
             void*, Ogre::HardwareBuffer::LockOptions,
             Ogre::HardwareBuffer::UploadOptions);
-        using FnHardwareBufferUnlock = void(__thiscall*)(void*);
         using FnVertexBufferBindingSetBinding =
             void(__thiscall*)(void*, unsigned short, const void*);
         using FnHardwareVertexBufferSharedPtrDestructor =
@@ -543,7 +542,6 @@ namespace BZROpenShim
         FnHardwareBufferManagerCreateVertexBuffer
             g_OgreHardwareBufferManagerCreateVertexBuffer = nullptr;
         FnHardwareBufferLock g_OgreHardwareBufferLock = nullptr;
-        FnHardwareBufferUnlock g_OgreHardwareBufferUnlock = nullptr;
         FnVertexBufferBindingSetBinding g_OgreVertexBufferBindingSetBinding = nullptr;
         FnHardwareVertexBufferSharedPtrDestructor
             g_OgreHardwareVertexBufferSharedPtrDestructor = nullptr;
