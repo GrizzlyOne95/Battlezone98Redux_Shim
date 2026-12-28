@@ -104,7 +104,7 @@ namespace BZROpenShim::Hooks
         uint32_t g_TugGetCommandAddr = 0;
         FnGetCommand g_StockGetCommand = nullptr;
 
-        using FnDoNear = void(__thiscall*)(void* task);
+        using FnDoNear = bool(__thiscall*)(void* task); // AL: the caller tests it
         using FnLoadCargo = void(__cdecl*)(void* tug);
         using FnSetCargo = void(__thiscall*)(void* tug, void* cargo);
         using FnGetObj = void*(__cdecl*)(uint32_t handle);
@@ -291,14 +291,14 @@ namespace BZROpenShim::Hooks
             }
         }
 
-        void __fastcall TugPickupDoNearHook(void* task, void* /*edx*/)
+        bool __fastcall TugPickupDoNearHook(void* task, void* /*edx*/)
         {
             void* tug = nullptr;
             void* target = nullptr;
             if (g_Enabled && ReadTask(task, tug, target) && PickupStillAllowed(tug, target) &&
                 SetOwnHitch(target))
                 HoldCraft(target);
-            reinterpret_cast<FnDoNear>(static_cast<uintptr_t>(g_TugPickupDoNearAddr))(task);
+            return reinterpret_cast<FnDoNear>(static_cast<uintptr_t>(g_TugPickupDoNearAddr))(task);
         }
 
         const float* Position(uint8_t* object)
