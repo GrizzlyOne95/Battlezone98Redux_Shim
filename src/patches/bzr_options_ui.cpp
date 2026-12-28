@@ -2423,7 +2423,7 @@ namespace BZROpenShim
                 { "FLIP TILE HORIZONTALLY", "Flip Tile Horiz." },
                 { "FLIP TILE VERTICALLY", "Flip Tile Vert." },
                 { "PLACE DIAGONAL TILE", "Diagonal Tile" },
-                { "TOGGLE MAP ELEVATION/MATERIAL", "Elevation View" },
+                { "TOGGLE MAP ELEVATION/MATERIAL", "Elev./Material" },
                 { "Toggle Netdebug", "Network Debug" },
                 { "Mono Debug Toggle", "Debug Overlay" },
                 { "Mono Debug Next Screen", "Debug: Next Screen" },
