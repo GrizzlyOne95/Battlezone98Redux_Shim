@@ -3,21 +3,25 @@
 // Both were caught in crash dumps by Psycho37089's OpenShim Extended
 // (04a13379, 942c18f9); the causes below were read in the GOG 2.2.301 exe.
 //
-// 1. Turret attack. TurretAttack states 4 and 12 ask whether the target is a
-//    turret that has started to deploy or fire (0x005F8660). The answer comes
-//    from the target's AI process and that process's current task, and neither
-//    is checked: a target between two tasks reads address 8 (0x005F86A2), one
-//    without a process reads address 0x38. Such a target is doing neither, so
-//    the guard gives the function's own "no", and the attack goes on.
+// 1. Turret attack. A turret in an attack group may follow a nearby turret of
+//    the group (chosen in 0x005F81F0). In TurretAttack states 4 and 12 it asks
+//    whether that one has started its own attack (0x005F8660), to break off and
+//    do the same. The answer comes from the leader's AI process and that
+//    process's current task, and neither is checked: a leader between two tasks
+//    reads address 8 (0x005F86A2), one without a process reads address 0x38.
+//    Such a leader is not attacking, so the guard gives the function's own
+//    "no", and the turret keeps following.
 //
 // 2. Armory launch. The launch orders (AiCommand 10 to 14) aim at the second
 //    point of the order's path. ArmoryProcess::ChangesState (0x00474B80) takes
 //    them without looking for a path, and the next step reads through null
-//    (0x0047458F). It does check BUILD, and drops a BUILD without a path by
-//    promoting the pending order and returning 0. The guard does the same for
-//    a launch without a point. An order given with no place (SetCommand without
-//    a target) is such an order; it can wait in the queue while the Armory
-//    builds, so a saved game can carry it and crash some time after the load.
+//    (0x0047458F). The guard clears a launch without a point and returns 0, so
+//    the Armory goes on with what it was doing. It clears only the pending
+//    order: stock drops a BUILD without a path by promoting it (0x004DBB40),
+//    which frees the current order's path under the task still using it (#1056).
+//    An order given with no place (SetCommand without a target) is such an
+//    order; it can wait in the queue while the Armory builds, so a saved game
+//    can carry it and crash some time after the load.
 //
 // Only cases that crash or read past the path change, so both run in network
 // games too.
@@ -63,14 +67,14 @@ namespace BZROpenShim
             using FnGetObj = void*(__cdecl*)(uint32_t handle);
             using FnTargetCheck = bool(__thiscall*)(void* task);
             using FnChangesState = bool(__thiscall*)(void* process, uint32_t command);
-            using FnPromote = uint32_t(__thiscall*)(void* object);
+            using FnSetCommand = void(__thiscall*)(void* object, uint32_t command);
 
             InlineDetour32 g_TurretDetour;
             InlineDetour32 g_ArmoryDetour;
             FnGetObj g_GetObj = nullptr;
             FnTargetCheck g_TargetCheck = nullptr;
             FnChangesState g_ChangesState = nullptr;
-            FnPromote g_Promote = nullptr;
+            FnSetCommand g_SetCommand = nullptr;
 
             std::atomic<bool> g_Done{ false };
             volatile long g_TurretLogs = 8;
@@ -84,7 +88,7 @@ namespace BZROpenShim
 
             bool __fastcall TargetCheckDetour(void* task, void*)
             {
-                // A target that is gone (null) keeps the stock path.
+                // A leader that is gone (null) keeps the stock path.
                 void* const target = g_GetObj(Read<uint32_t>(task, kTaskTargetHandle));
                 if (target)
                 {
@@ -93,7 +97,7 @@ namespace BZROpenShim
                     {
                         if (InterlockedDecrement(&g_TurretLogs) >= 0)
                             LogShimA(LogLevel::Info, kComponent,
-                                     "attack target %p has no AI task right now; the attack goes on", target);
+                                     "turret %p, followed by its attack group, has no AI task right now", target);
                         return false;
                     }
                 }
@@ -108,7 +112,7 @@ namespace BZROpenShim
                     void* const path = Read<void*>(craft, kPendingWhere);
                     if (!HasLaunchPoint(path != nullptr, path ? Read<int32_t>(path, kPathPointCount) : 0))
                     {
-                        g_Promote(craft);
+                        g_SetCommand(craft, 0); // frees the pending path and clears the order
                         if (InterlockedDecrement(&g_ArmoryLogs) >= 0)
                             LogShimA(LogLevel::Info, kComponent,
                                      "Armory %p was told to launch (order %u) without a place; order dropped", craft,
@@ -150,14 +154,14 @@ namespace BZROpenShim
 
             void InstallArmoryGuard()
             {
-                uint32_t changes = 0, promote = 0;
+                uint32_t changes = 0, setCommand = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "ArmoryProcessChangesState", &changes },
-                    { "RtsCommandPromote", &promote },
+                    { "GameObjectSetCommand", &setCommand },
                 };
                 if (!HookEngine::BindEngineRows("Armory launch order guard", rows))
                     return;
-                g_Promote = reinterpret_cast<FnPromote>(static_cast<uintptr_t>(promote));
+                g_SetCommand = reinterpret_cast<FnSetCommand>(static_cast<uintptr_t>(setCommand));
                 const bool ok = InstallInlineDetour32(
                     g_ArmoryDetour, changes, reinterpret_cast<void*>(&ArmoryChangesStateDetour), sizeof(kArmoryPrologue),
                     kArmoryPrologue, sizeof(kArmoryPrologue), PublishTrampolineSlot(g_ChangesState));

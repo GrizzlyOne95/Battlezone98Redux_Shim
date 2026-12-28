@@ -362,8 +362,8 @@ static unsigned __stdcall PatchThreadProc(void*)
     // (#1738). They now start at zero. Byte-guarded, always on.
     PATCH_STAGE(BZROpenShim::PathSpawnLoad::InstallPathSpawnLoadInitIfPossible());
 
-    // A turret attack read the AI task of a target that has none, and the Armory
-    // took launch orders without a place. Crash-only, byte-guarded, always on.
+    // A turret read the AI task of the group leader it follows when that one had
+    // none, and the Armory took launch orders without a place. Crash-only, byte-guarded, always on.
     PATCH_STAGE(BZROpenShim::AiOrderGuards::InstallAiOrderGuardsIfPossible());
 
     // The build menu indexed its 3-entry team colour array with a team clamped

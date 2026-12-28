@@ -42,7 +42,7 @@ Key = first cell of the row up to its first ` (`.
 | bzfree cheat is free for the player only | none:the plan types no cheats; Docs/live_tests/2026-12-28-bzfree-ai-stall.md covers it |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | PathSpawn load state | none:needs a savegame load of a mission whose class creates a PathSpawn; the plan has none |
-| Turret attack and Armory launch guards | none:needs a turret attack on a unit between two tasks, or a scripted Armory launch without a place |
+| Turret attack and Armory launch guards | none:needs a turret attack group whose leader is between two tasks, or a scripted Armory launch without a place |
 | Galaxy.dll resend guard | none:needs the local Galaxy helper to reset the connection during startup; the plan has no such helper |
 | FollowTask null-weapon guard | none:needs a follower whose weapons are all masked off; no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
