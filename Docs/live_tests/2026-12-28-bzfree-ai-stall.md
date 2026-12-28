@@ -16,4 +16,4 @@
   A probe script kept the player alive and destroyed AI units near the player's base.
 - **Not covered:** Steam, Proton, Advanced AI mode, turning the cheat off again mid-game,
   loading a save from a game that already stalled (its credit may stay drained).
-- **PR, test mission:** @@PR@@, CR skirmish on Duel
+- **PR, test mission:** #1950, CR skirmish on Duel
