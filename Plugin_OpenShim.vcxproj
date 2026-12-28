@@ -405,6 +405,7 @@
     <ClCompile Include="src\patches\follow_task_weapon_guard.cpp" />
     <ClCompile Include="src\patches\galaxy_resend_guard.cpp" />
     <ClCompile Include="src\patches\path_spawn_load_init.cpp" />
+    <ClCompile Include="src\patches\ai_order_guards.cpp" />
     <ClCompile Include="src\patches\build_menu_team_color.cpp" />
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
     <ClCompile Include="src\patches\lua_send_length.cpp" />
@@ -881,6 +882,8 @@
     <ClInclude Include="include\galaxy_resend_guard_install.h" />
     <ClInclude Include="include\path_spawn_load_init.h" />
     <ClInclude Include="include\path_spawn_load_init_install.h" />
+    <ClInclude Include="include\ai_order_guards_install.h" />
+    <ClInclude Include="include\ai_order_guards_policy.h" />
     <ClInclude Include="include\build_menu_team_color.h" />
     <ClInclude Include="include\build_menu_team_color_install.h" />
     <ClInclude Include="include\sniper_kill_credit.h" />
