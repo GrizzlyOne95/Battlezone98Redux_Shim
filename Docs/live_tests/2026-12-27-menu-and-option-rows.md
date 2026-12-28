@@ -15,3 +15,4 @@ GOG 2.2.301, DX11, 3840x2160 windowed in the background, shell driven by posted 
 | Person Attack order | PASS | Soldier selected, menu key 3, Space on an enemy: command 4 on that enemy, enemy 100000 -> 92500 health until the soldier's ammo ran out. |
 | Person Defend order | PASS (matches a tank) | Menu key 9 closes the menu at once and the command reads 0 for the soldier, as it does for a tank given Defend the same way. Whether it then guards was not measured. |
 | `TugPiloted` retest | FAIL confirmed (#1929) | Finer sampling: Space gives command 7 (Pickup) on the crewed tank, distance 46 -> 23 m, command drops to 0 after 1.6 s, never carried. |
+| RTS range rings, DX11 and DX9 | PASS (satellite view) | `lcbench_rts`, weapon/radar/mine rings and labels on: rings on own units and four mine ticks draw on both renderers. Chase view, mid-mission toggling and LAN not run. |
