@@ -76,6 +76,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
 #include "armory_repair_pick.h"
+#include "cheat_free_build_player_only.h"
 #include "remote_building_health.h"
 #include "satellite_terrain_style.h"
 #include "camera_shake.h"
@@ -544,6 +545,8 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializePreciseTimestep());
     // Guest RKIT repair pick of allied damaged buildings (always on, fail closed).
     PATCH_STAGE(BZROpenShim::InitializeArmoryRepairPick());
+    // bzfree is free for the player's team only (always on, fail closed).
+    PATCH_STAGE(BZROpenShim::InitializeCheatFreeBuildPlayerOnly());
     // Current health of buildings another machine owns (always on, fail closed).
     PATCH_STAGE(BZROpenShim::InitializeRemoteBuildingHealth());
     // Satellite terrain look ([Display] SatelliteTerrainStyle, default stock;

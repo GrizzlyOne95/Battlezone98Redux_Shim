@@ -5115,6 +5115,24 @@
       "identity": "FUN_004E1C10(teamNumber, GameObjectClass*), cdecl: the pilot cost of a class that Producer::StartBuild 0x005AECB0 compares with the team's pilots (Team +0x174); the build starts only if scrap cost <= scrap and pilot cost <= pilots. RtsBuildQueue calls it to decide when a queued item can start. Exact GOG Redux 2.2.301, bytes read 2026-11-17."
     },
     {
+      "name": "BuildScrapCostCheatTest",
+      "address": "0x004E1B9F",
+      "expected": "E8 8C F8 F7 FF 89 45 F4 E8 A4 E5 FF FF 85 C0 74 04 33 C0 EB 55",
+      "identity": "BuildScrapCost 0x004E1B90 +0xF: call FUN_00461430 (local team, returns [0x00917B00]); mov [ebp-0xC],eax; call FUN_004E0150 (bzfree on?) at row + 8; test eax,eax; jz; xor eax,eax = cost 0 for every team. [ebp+8] = team number. CheatFreeBuildPlayerOnly redirects the call at row + 8. FUN_004e1b90.c; exact GOG Redux 2.2.301, bytes read 2026-12-28."
+    },
+    {
+      "name": "BuildPilotCostCheatTest",
+      "address": "0x004E1C1F",
+      "expected": "E8 0C F8 F7 FF 89 45 F8 E8 24 E5 FF FF 85 C0 74 04 33 C0 EB 19",
+      "identity": "BuildPilotCost 0x004E1C10 +0xF: same shape as BuildScrapCostCheatTest (local team stored at [ebp-8]); the bzfree test call is at row + 8. CheatFreeBuildPlayerOnly redirects it. FUN_004e1c10.c; exact GOG Redux 2.2.301, bytes read 2026-12-28."
+    },
+    {
+      "name": "FreeBuildCheatOn",
+      "address": "0x004E0150",
+      "expected": "55 8B EC 51 E8 17 29 09 00 85 C0 74 04 33 C0 74 17 8B 0D 2C 67 94 00 8B 51 30 83 E2 02",
+      "identity": "FUN_004E0150(): 1 when the session is not a network game (FUN_00572A70 = 0) and bit 2 of [profile 0x0094672C]+0x30 is set, else 0. The cheat handler FUN_0061D2D0 toggles that bit on bzfree. Callers: BuildScrapCost and BuildPilotCost only. Exact GOG Redux 2.2.301, bytes read 2026-12-28."
+    },
+    {
       "name": "UnitLoadoutStartBuildCostCall",
       "address": "0x005AECB6",
       "expected": "89 4D FC 8B 45 FC 83 B8 00 03 00 00 00 74 07 32 C0 E9 A7 00 00 00 8B 4D 08 51 8B 55 FC 8B 82 74 01 00 00 50 E8 B1 2E F3 FF",
