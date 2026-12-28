@@ -94,6 +94,8 @@ ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
     17, "avcnst", NUMBER_TO_HAVE, 1;
     16, "abbarr", NUMBER_TO_HAVE, 2;
+    15, "abspow", NUMBER_TO_HAVE, 1;
+    14, "abtowe", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];
