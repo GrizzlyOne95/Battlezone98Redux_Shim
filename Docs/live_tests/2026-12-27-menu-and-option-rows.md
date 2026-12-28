@@ -17,3 +17,4 @@ GOG 2.2.301, DX11, 3840x2160 windowed in the background, shell driven by posted 
 | `TugPiloted` retest | FAIL confirmed (#1929) | Finer sampling: Space gives command 7 (Pickup) on the crewed tank, distance 46 -> 23 m, command drops to 0 after 1.6 s, never carried. |
 | RTS range rings, DX11 and DX9 | PASS (satellite view) | `lcbench_rts`, weapon/radar/mine rings and labels on: rings on own units and four mine ticks draw on both renderers. Chase view, mid-mission toggling and LAN not run. |
 | CR gun tower blue-white stabber | PASS (with one look left) | Co-op misn03cr, `bbtowe` and `abtowe` on an enemy team firing on the host: the NSDF tower's shot reads blue-white, the Black Dog tower's flash sits on its muzzle tip and reads white with warm edges; nothing green. |
+| Subtitles in a CR mission (step 12) | PASS | misn03cr co-op with `Subtitles=1`, Large: the table loads and the shim stands down for a mission with its own `durations.csv`, drawing none. |
