@@ -52,6 +52,7 @@
 #include "quicksave.h"
 #include "quicksave_key_policy.h"
 #include "rally_beacon_assets.h"
+#include "rally_save_policy.h"
 #include "shell_casing_physics.h"
 #include "shim_log.h"
 
@@ -65,6 +66,7 @@
 #include <iterator>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace BZROpenShim::Hooks
 {
@@ -162,6 +164,10 @@ namespace BZROpenShim::Hooks
         // painter; the lock keeps a painter from seeing a half-moved row.
         SRWLOCK g_TableLock = SRWLOCK_INIT;
         Policy::RallyTable<kTableCapacity> g_Table;
+
+        // Rallies of the save that was loaded, until their producers have them
+        // again. Game thread only.
+        RallySave::Restore g_Restore;
 
         // Set by the window procedure, consumed by the PeekMessageA tick.
         std::atomic<int> g_PendingAction{ 0 };
@@ -627,6 +633,7 @@ namespace BZROpenShim::Hooks
                     LogBudgeted(L"[RALLY] confirm: no readable ground point; set mode stays armed\n");
                     return;
                 }
+                g_Restore.Drop();
                 const int applied = SetRallyForSelection(pos);
                 Disarm(nullptr);
                 LogBudgeted(L"[RALLY] rally set via reticle at %.1f,%.1f for %d producer(s)\n", pos[0], pos[2],
@@ -773,6 +780,7 @@ namespace BZROpenShim::Hooks
             if (action == Policy::KeyAction::ClearRally)
             {
                 Disarm(L"Shift+rally key");
+                g_Restore.Drop();
                 int applied = 0;
                 ForEachSelectedProducer([&](void* producer, uint32_t) {
                     if (ClearProducerRally(producer))
@@ -810,6 +818,7 @@ namespace BZROpenShim::Hooks
                 LogBudgeted(L"[RALLY] V: no ground under the reticle; nothing set\n");
                 return;
             }
+            g_Restore.Drop();
             const int applied = SetRallyForSelection(pos);
             LogBudgeted(L"[RALLY] V: rally set for %d producer(s) at (%.1f, %.1f, %.1f)\n",
                         applied, pos[0], pos[1], pos[2]);
@@ -840,6 +849,39 @@ namespace BZROpenShim::Hooks
         void AttachMarkerOnGameThread();
         void AttachPanelRowOnGameThread();
 
+        // The player's Recyclers and Factories in the loaded world.
+        std::vector<RallySave::Candidate> OwnProducers()
+        {
+            static void* objects[kGameObjectArenaSlotCapacity];
+            std::vector<RallySave::Candidate> found;
+            void* const player = UserObject();
+            const size_t count = CollectLiveGameObjectsFromArena(objects, kGameObjectArenaSlotCapacity);
+            for (size_t i = 0; i < count; ++i)
+            {
+                RallySave::Candidate candidate;
+                candidate.object = objects[i];
+                if (IsHookedProducer(objects[i]) && IsPlayerTeam(objects[i], player) &&
+                    TryGetCraftOdfName(objects[i], candidate.odf, sizeof(candidate.odf)) &&
+                    TryGetGameObjectWorldPosition(objects[i], candidate.position))
+                    found.push_back(candidate);
+            }
+            return found;
+        }
+
+        // Caller has checked WorldInteractive() and that the feature is active.
+        void RestoreSavedRallies(ULONGLONG now)
+        {
+            if (!g_Restore.Due(now))
+                return;
+            const std::vector<RallySave::Candidate> producers = OwnProducers();
+            const int applied = g_Restore.Try([&](const RallySave::SavedRally& saved) {
+                void* const producer = RallySave::FindProducer(saved, producers);
+                return producer && SetProducerRally(producer, saved.rally);
+            });
+            if (applied > 0)
+                LogBudgeted(L"[RALLY] %d rally point(s) of the loaded save are back\n", applied);
+        }
+
         void MainLoopTick()
         {
             EnsureSubclass();
@@ -850,7 +892,7 @@ namespace BZROpenShim::Hooks
             const bool active = g_Active.load(std::memory_order_acquire);
             const bool armed = g_Armed.load(std::memory_order_acquire);
             // Nothing queued, stored or armed: skip the shell-state reads.
-            if (pending == 0 && tableSize == 0 && !armed)
+            if (pending == 0 && tableSize == 0 && !armed && !g_Restore.Waiting())
                 return;
 
             const ULONGLONG now = GetTickCount64();
@@ -872,6 +914,8 @@ namespace BZROpenShim::Hooks
                 g_Table.ClearAll();
                 Log(L"[RALLY] stood down; rallies cleared\n");
             }
+            if (interactive && active)
+                RestoreSavedRallies(now);
             if (plan.applyPending)
                 ApplyToSelection(static_cast<Policy::KeyAction>(pending));
             if (plan.livenessCheck)
@@ -2290,6 +2334,37 @@ namespace BZROpenShim::Hooks
         return g_Table.Clear(reinterpret_cast<uintptr_t>(producer));
     }
 
+    std::vector<RallySave::SavedRally> CollectProducerRalliesForSave()
+    {
+        std::vector<Policy::RallyEntry> entries;
+        {
+            TableShared lock;
+            for (size_t i = 0; i < g_Table.Size(); ++i)
+                entries.push_back(g_Table.At(i));
+        }
+        std::vector<RallySave::SavedRally> saved;
+        for (const Policy::RallyEntry& entry : entries)
+        {
+            void* const producer = SafeGetObj(entry.producerHandle);
+            RallySave::SavedRally rally;
+            if (!producer || reinterpret_cast<uintptr_t>(producer) != entry.producer ||
+                !TryGetCraftOdfName(producer, rally.odf, sizeof(rally.odf)) ||
+                !TryGetGameObjectWorldPosition(producer, rally.producer))
+                continue;
+            for (size_t axis = 0; axis < 3; ++axis)
+                rally.rally[axis] = entry.pos[axis];
+            saved.push_back(rally);
+        }
+        return saved;
+    }
+
+    void QueueProducerRalliesFromSave(std::vector<RallySave::SavedRally> rallies)
+    {
+        if (!g_Enabled)
+            rallies.clear();
+        g_Restore.Load(std::move(rallies));
+    }
+
     bool ProducerWindowSubclassed()
     {
         return g_Window.load(std::memory_order_acquire) != nullptr;
@@ -2646,8 +2721,10 @@ namespace BZROpenShim::Hooks
         }
     }
 
-    // Mission end/load. Rallies are not persisted, and there is no game
-    // object to clean up: the marker is drawn only, and the beacons are
+    // Mission end/load. A save keeps its rallies in a side file
+    // (save_side_data.cpp); one that was just put back is queued again, since
+    // the mission's own start-up lands here too. There is no game object to
+    // clean up: the marker is drawn only, and the beacons are
     // shim-owned Ogre objects, destroyed here and rebuilt on demand.
     void ResetProducerRallyPoints()
     {
@@ -2657,6 +2734,7 @@ namespace BZROpenShim::Hooks
             TableExclusive lock;
             g_Table.ClearAll();
         }
+        g_Restore.OnTableCleared();
         g_PendingAction.store(0, std::memory_order_release);
         g_LastLivenessCheck = 0;
         g_LogBudget = 48;

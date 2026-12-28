@@ -1,5 +1,5 @@
 // save_side_data.cpp
-// BZR Open Shim - two things a stock save loses.
+// BZR Open Shim - what a stock save loses.
 //
 //   1. A MAS Grenade switches a unit's team for ten seconds (#1826). The save
 //      holds the switched team but not the grenade that would switch it back, so
@@ -12,6 +12,9 @@
 //      itself is unchanged, and the file is ignored unless it was written for
 //      exactly that save. A script that adds the same objective again after the
 //      load replaces the restored one instead of doubling it.
+//   3. Producer rally points are OpenShim's own and were gone after a load.
+//      They get a side file of the same kind; producer_rally_points.cpp puts
+//      them back once the loaded mission runs.
 //
 // Offsets and entry contracts were read on exact GOG Redux 2.2.301.
 #include "save_side_data.h"
@@ -20,6 +23,7 @@
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "patcher.h"
+#include "rally_save_policy.h"
 #include "save_side_data_policy.h"
 
 #include <Windows.h>
@@ -48,6 +52,7 @@ namespace BZROpenShim
             constexpr char kScriptAddName[] = "Objective Text Script Add";
 
             constexpr wchar_t kExtension[] = L".openshim-objectives";
+            constexpr wchar_t kRallyExtension[] = L".openshim-rallies";
             constexpr uintmax_t kMaxSaveBytes = 256u * 1024u * 1024u;
 
             // Objective panel: count, then entries of name[16], text, colour.
@@ -162,10 +167,10 @@ namespace BZROpenShim
 
             // --- 2. objective texts -----------------------------------------
 
-            std::filesystem::path SidePath(const char* savePath)
+            std::filesystem::path SidePath(const char* savePath, const wchar_t* extension)
             {
                 std::filesystem::path path(savePath);
-                path += kExtension;
+                path += extension;
                 return path;
             }
 
@@ -211,9 +216,55 @@ namespace BZROpenShim
                 return texts;
             }
 
+            bool WriteWhole(const std::filesystem::path& path, const std::string& bytes)
+            {
+                std::ofstream file(path, std::ios::binary | std::ios::trunc);
+                file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                file.close();
+                return !file.fail();
+            }
+
+            // --- 3. rally points --------------------------------------------
+
+            void WriteRallies(const char* savePath)
+            {
+                const std::filesystem::path path = SidePath(savePath, kRallyExtension);
+                const std::vector<RallySave::SavedRally> rallies = CollectProducerRalliesForSave();
+                std::error_code error;
+                if (rallies.empty())
+                {
+                    std::filesystem::remove(path, error);
+                    return;
+                }
+                std::string save;
+                const bool written =
+                    ReadWhole(savePath, save) && WriteWhole(path, RallySave::Encode(Data::Identify(save), rallies));
+                Log(written ? L"[SAVESIDE] kept %u rally point(s) next to %hs\n"
+                            : L"[SAVESIDE] could not keep %u rally point(s) next to %hs\n",
+                    static_cast<unsigned>(rallies.size()), savePath);
+            }
+
+            // The rallies of the mission file about to load; none for a new
+            // game or a save without them.
+            std::vector<RallySave::SavedRally> ReadRallies(const char* savePath)
+            {
+                std::string encoded, save;
+                if (!savePath || !ReadWhole(SidePath(savePath, kRallyExtension), encoded))
+                    return {};
+                Data::SaveId id;
+                std::vector<RallySave::SavedRally> rallies;
+                if (!RallySave::Decode(encoded, id, rallies) || !ReadWhole(savePath, save) ||
+                    !(Data::Identify(save) == id))
+                {
+                    Log(L"[SAVESIDE] the rally points next to %hs belong to another save; ignored\n", savePath);
+                    return {};
+                }
+                return rallies;
+            }
+
             void WriteTexts(const char* savePath)
             {
-                const std::filesystem::path path = SidePath(savePath);
+                const std::filesystem::path path = SidePath(savePath, kExtension);
                 const std::vector<Data::ObjectiveText> texts = PanelTexts();
                 std::error_code error;
                 if (texts.empty())
@@ -224,13 +275,7 @@ namespace BZROpenShim
                 std::string save;
                 bool written = false;
                 if (ReadWhole(savePath, save))
-                {
-                    const std::string encoded = Data::Encode(Data::Identify(save), texts);
-                    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-                    file.write(encoded.data(), static_cast<std::streamsize>(encoded.size()));
-                    file.close();
-                    written = !file.fail();
-                }
+                    written = WriteWhole(path, Data::Encode(Data::Identify(save), texts));
                 Log(written ? L"[SAVESIDE] kept %u objective text(s) next to %hs\n"
                             : L"[SAVESIDE] could not keep %u objective text(s) next to %hs\n",
                     static_cast<unsigned>(texts.size()), savePath);
@@ -241,7 +286,7 @@ namespace BZROpenShim
                 g_Pending.clear();
                 g_PendingIndex = 0;
                 std::string encoded, save;
-                if (!savePath || !ReadWhole(SidePath(savePath), encoded))
+                if (!savePath || !ReadWhole(SidePath(savePath, kExtension), encoded))
                     return;
                 Data::SaveId id;
                 std::vector<Data::ObjectiveText> texts;
@@ -273,6 +318,16 @@ namespace BZROpenShim
                 catch (...)
                 {
                     g_Pending.clear();
+                }
+                // Every mission load, so a new game drops what an earlier save
+                // still had waiting.
+                try
+                {
+                    QueueProducerRalliesFromSave(ReadRallies(path));
+                }
+                catch (...)
+                {
+                    Log(L"[SAVESIDE] reading the rally points failed\n");
                 }
                 const uint32_t result = g_LoadGame(path, headerOnly);
                 g_Pending.clear();
@@ -328,7 +383,7 @@ namespace BZROpenShim
             const Row kRows[] = {
                 { kMissionSaveName, reinterpret_cast<void*>(SaveGameDetour), reinterpret_cast<void**>(&g_SaveGame), false },
                 { kNormalSaveName, reinterpret_cast<void*>(SaveGameDetour), reinterpret_cast<void**>(&g_SaveGame), false },
-                { kLoadName, reinterpret_cast<void*>(LoadGameDetour), reinterpret_cast<void**>(&g_LoadGame), true },
+                { kLoadName, reinterpret_cast<void*>(LoadGameDetour), reinterpret_cast<void**>(&g_LoadGame), false },
                 { kPanelAddName, reinterpret_cast<void*>(PanelLoadAddDetour), reinterpret_cast<void**>(&g_PanelAdd), true },
                 { kScriptAddName, reinterpret_cast<void*>(ScriptAddDetour), reinterpret_cast<void**>(&g_PanelAdd), true },
             };
@@ -359,7 +414,17 @@ namespace BZROpenShim
 
         void AfterNativeSave(const char* path, bool saved)
         {
-            if (!saved || !path || !BindPanel())
+            if (!saved || !path)
+                return;
+            try
+            {
+                WriteRallies(path);
+            }
+            catch (...)
+            {
+                Log(L"[SAVESIDE] keeping the rally points failed\n");
+            }
+            if (!BindPanel())
                 return;
             try
             {

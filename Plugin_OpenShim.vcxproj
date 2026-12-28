@@ -564,6 +564,7 @@
     <ClInclude Include="include\background_run_policy.h" />
     <ClInclude Include="include\stock_log_repeat_policy.h" />
     <ClInclude Include="include\producer_rally_policy.h" />
+    <ClInclude Include="include\rally_save_policy.h" />
     <ClInclude Include="include\auto_group_policy.h" />
     <ClInclude Include="include\group_strip_policy.h" />
     <ClInclude Include="include\producer_badges_policy.h" />
