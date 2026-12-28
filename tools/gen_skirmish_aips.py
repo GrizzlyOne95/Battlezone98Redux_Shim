@@ -10,16 +10,27 @@ stock inst01.aip. Units come from the faction's Recycler and Factory. The plan
 asks for a Constructor and Barracks: every unit takes a pilot and losses
 do not give it back, so without Barracks the AI runs out of pilots early. Stock
 plans never ask a constructor for a building, but the planner supports it.
-Scavengers come first; Constructor and Barracks then build up pilots alongside
-the army from the Base account, which is separate so a Barracks that cannot be
-placed holds back nothing else. They cost no pilots, and OpenShim's pilot gate
-(AIStrandedCredit) skips units the AI has no pilots for, so at 0 pilots the
-plan goes straight to them.
+Scavengers come first. The order of the accounts matters more than their
+weights: scrap arrives a few points at a time, each account's share is rounded
+down, and the remainder goes to the account holding least, the first listed on a
+tie. So the army, which keeps spending, takes nearly all of it, and an account
+listed after it never saves up more than the cheapest unit costs. A Constructor
+(8 scrap) asked for there came after 8 to 12 minutes, with the AI out of pilots.
+The first account is different: it spends from the team's whole scrap. It holds
+the Constructor, the Barracks and the hangar (7 and 8 scrap); Base comes next,
+before Defense and Offense, with what costs 6 or less. A building that cannot be
+placed holds back only what is below it in its own account.
 
-Gun towers come last in the Base account, after the solar plant they need. The
-planner does not check power: it takes the first free spot outward from the base
-centre, and the plant reaches 200 m, so building it first is what powers them.
-Every Constructor builds only the solar plant, whatever the world.
+The first two gun towers follow the solar plant they need; then a silo (raises
+the scrap cap), a supply depot (refills units within 50 m; the hangar repairs
+them), a spare plant and two more towers. The planner does not check power: it
+takes the first free spot outward from the base centre, and the plant reaches
+200 m, so building it first is what powers them. Every Constructor builds only
+the solar plant, whatever the world.
+
+Constructor and buildings cost no pilots, and OpenShim's pilot gate
+(AIStrandedCredit) skips units the AI has no pilots for, so at 0 pilots the plan
+goes straight to them.
 
 Run: python tools/gen_skirmish_aips.py
 """
@@ -28,10 +39,10 @@ from pathlib import Path
 # Per faction: what the Recycler and Factory build (stock ODF buildItem lists).
 # The Black Dog Recycler builds the NSDF Constructor, which builds NSDF buildings.
 FACTIONS = {
-    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe"),
-    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl", constructor="svcnst", barracks="sbbarr", power="sbspow", tower="sbtowe"),
-    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None, constructor="cvcnst", barracks="cbbarr", power="cbspow", tower="cbtowe"),
-    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe"),
+    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe", silo="absilo", supply="absupp", hangar="abhang"),
+    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl", constructor="svcnst", barracks="sbbarr", power="sbspow", tower="sbtowe", silo="sbsilo", supply="sbsupp", hangar="sbhang"),
+    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None, constructor="cvcnst", barracks="cbbarr", power="cbspow", tower="cbtowe", silo="cbsilo", supply="cbsupp", hangar="cbhang"),
+    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe", silo="absilo", supply="absupp", hangar="abhang"),
 }
 
 # Perceived strength per unit type (My_Matchings), for every faction so the
@@ -123,18 +134,23 @@ int max_perimeter_force = 1;
 int relaxation_cycles = 2;
 float relaxation_coefficient = .5;
 
-// Budgets are weights; the last column caps what an account may hold.
+// The order matters more than the weights: see the generator.
 UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 #DATA
     "Economy", 30, 30;
+    "Base", 30, 20;
     "Defense", 15, 20;
     "Offense", 55, 60;
-    "Base", 30, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5), (17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 1), (7, f["barracks"], "NUMBER_TO_HAVE", 2), (6, f["hangar"], "NUMBER_TO_HAVE", 1)])}
+#END_DATA
+
+ACCOUNT Base[MAX_ACCOUNT_LENGTH];
+#DATA
+{rows([(15, f["power"], "NUMBER_TO_HAVE", 1), (14, f["tower"], "NUMBER_TO_HAVE", 2), (13, f["silo"], "NUMBER_TO_HAVE", 1), (12, f["supply"], "NUMBER_TO_HAVE", 1), (9, f["power"], "NUMBER_TO_HAVE", 2), (8, f["tower"], "NUMBER_TO_HAVE", 4)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -145,11 +161,6 @@ ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
 ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 #DATA
 {rows([(12, f["tank"], "NUMBER_TO_HAVE", 3)] + [(10, odf, "RATIO_TO_BUILD", n) for odf, n in offense])}
-#END_DATA
-
-ACCOUNT Base[MAX_ACCOUNT_LENGTH];
-#DATA
-{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2), (15, f["power"], "NUMBER_TO_HAVE", 1), (14, f["tower"], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];
