@@ -463,7 +463,12 @@ namespace BZROpenShim
     static void InjectedLoadButtonCreate(InjectedLoadSlot& slot, void* parent, void* screen)
     {
         if (!SlotFileExists(slot))
+        {
+            // Nothing is built on this screen: forget a button of an earlier one.
+            slot.button = nullptr;
+            slot.screen = nullptr;
             return;
+        }
 
         const std::string label = GetSlotButtonLabel(slot);
         // Pointer equality alone cannot prove the cached button survived a

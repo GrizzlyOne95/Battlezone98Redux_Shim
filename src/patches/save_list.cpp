@@ -198,21 +198,39 @@ namespace BZROpenShim
                 return 0;
             }
 
+            // A delete that outlived its wait. Until it ends it could still take
+            // whatever is at its path, so no save may be written to that name
+            // (SaveDeletePending) and no other delete starts.
+            HANDLE g_Recycling = nullptr;
+            std::wstring g_RecyclingName;
+
+            bool RecycleRunning(DWORD waitMs)
+            {
+                if (!g_Recycling)
+                    return false;
+                if (WaitForSingleObject(g_Recycling, waitMs) == WAIT_TIMEOUT)
+                    return true;
+                CloseHandle(g_Recycling);
+                g_Recycling = nullptr;
+                return false;
+            }
+
             // Moves one file to the Recycle Bin; true once it is gone from the
             // folder. The thread's own result is not trusted, only the disk.
             bool Recycle(const std::wstring& folder, const std::wstring& name)
             {
                 const std::wstring path = folder + L"\\" + name;
-                if (path.size() >= MAX_PATH || !IsPlainFile(folder, name))
+                if (path.size() >= MAX_PATH || RecycleRunning(0) || !IsPlainFile(folder, name))
                     return false;
                 auto from = std::make_unique<std::wstring>(path);
                 from->push_back(L'\0');  // the list of files ends with a second NUL
-                const HANDLE thread = CreateThread(nullptr, 0, &RecycleThread, from.get(), 0, nullptr);
-                if (!thread)
+                g_RecyclingName = name;
+                g_Recycling = CreateThread(nullptr, 0, &RecycleThread, from.get(), 0, nullptr);
+                if (!g_Recycling)
                     return false;
                 (void)from.release();  // the thread frees it
-                WaitForSingleObject(thread, 5000);
-                CloseHandle(thread);
+                if (RecycleRunning(5000))
+                    Log(L"[SAVELIST] the Recycle Bin is slow; %ls is still being deleted\n", name.c_str());
                 return FileGone(path);
             }
 
@@ -583,6 +601,8 @@ namespace BZROpenShim
             {
                 const int slot = Policy::SlotForRow(rowSlot, g_Save.scroll);
                 Log(L"[SAVELIST] save to slot %d\n", slot);
+                if (slot && Policy::SameName(g_RecyclingName, Policy::SlotName(slot)) && RecycleRunning(30000))
+                    return 0;
                 return slot ? reinterpret_cast<FnSaveSlot>(static_cast<uintptr_t>(g_SaveSlotAddr))(slot, title) : 0;
             }
 
@@ -591,6 +611,11 @@ namespace BZROpenShim
                 const int slot = Policy::SlotForRow(rowSlot, g_Save.scroll);
                 return slot ? reinterpret_cast<FnDeleteSlot>(static_cast<uintptr_t>(g_DeleteSlotAddr))(slot) : 0;
             }
+        }
+
+        bool SaveDeletePending(const std::filesystem::path& savePath)
+        {
+            return RecycleRunning(0) && Policy::SameName(g_RecyclingName, savePath.filename().wstring());
         }
 
         void InstallSaveListIfPossible()

@@ -1906,6 +1906,9 @@ namespace BZROpenShim
         void InstallCampaignResetIfPossible();
         // Longer Load and Save lists with a Delete button (save_list.cpp).
         void InstallSaveListIfPossible();
+        // True while a slow Delete of the save at this path still runs: a file
+        // written there now could be deleted with it. Game thread only.
+        bool SaveDeletePending(const std::filesystem::path& savePath);
         // The AutoSave (0) and QuickSave (1) rows under the ten stock Load
         // rows (autosave_restart.cpp): the save file a row shows on `screen`
         // (false when it has no button there), and a re-read after that file
