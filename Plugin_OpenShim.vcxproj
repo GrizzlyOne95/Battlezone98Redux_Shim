@@ -652,6 +652,7 @@
     <ClInclude Include="include\cloak_class_policy.h" />
     <ClInclude Include="include\skirmish.h" />
     <ClInclude Include="include\skirmish_policy.h" />
+    <ClInclude Include="include\skirmish_info_policy.h" />
     <ClInclude Include="include\skirmish_thumb_policy.h" />
     <ClInclude Include="include\mru_class_policy.h" />
     <ClInclude Include="include\convoy_class.h" />

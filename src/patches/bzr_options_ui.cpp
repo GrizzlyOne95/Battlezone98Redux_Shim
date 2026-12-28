@@ -7349,6 +7349,11 @@ namespace BZROpenShim
 
     namespace Hooks
     {
+        std::string FitShellLabelText(const std::string& text, float widthPx)
+        {
+            return FitUiTextToWidth(text.c_str(), widthPx, 1.0f, kInputBindingUiLabelCharWidth);
+        }
+
         uint32_t OptionsPageStressScreen(const char* name, const char*& why)
         {
             const size_t category = ShimCategoryIndex(name);
