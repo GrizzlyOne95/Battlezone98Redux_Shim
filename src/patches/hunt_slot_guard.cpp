@@ -10,8 +10,9 @@
 // (e0a9e3df).
 //
 // Before the scan, slots holding such an object are cleared; the stock
-// function then runs unchanged. Only a case that crashes stock changes, so it
-// runs in network games too.
+// function then runs unchanged. All teams are cleared, also the ones this scan
+// would skip: the object is already destroyed, so no reader of the slot can use
+// it. A live object is never touched, so it runs in network games too.
 //
 // Entry contract (GOG Redux 2.2.301): thiscall, ecx = the task, one stack
 // argument, ret 4. The detour replaces three whole instructions, and nothing
