@@ -161,9 +161,6 @@ namespace BZROpenShim
             FnAddObjective g_AddObjective = nullptr;
             // Optional: unbound, Recyclers go at the stock +20 m offset unchecked.
             FnFloorQuery g_FloorQuery = nullptr;
-            // Mission time past this at the first tick means a loaded save
-            // (a fresh load ticks within a second or two of time 0).
-            constexpr float kLoadedGameTime = 10.0f;
             FnSetAiControl g_SetAiControl = nullptr;
             FnSetPilot g_SetPilot = nullptr;
             FnMissionLoad g_OrigMissionLoad = nullptr;
@@ -765,6 +762,8 @@ namespace BZROpenShim
             // The latched map was mounted for a load; the next main menu
             // clears the latch (a later Load Game must not inherit it).
             bool g_LaunchedMapUsed = false;
+            // Set by the loader just before it reads the mission's file.
+            SkirmishPolicy::MissionSource g_MissionSource = SkirmishPolicy::MissionSource::Unknown;
 
             // Workshop strategy map mount (MountLaunchedMap).
             using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
@@ -1110,7 +1109,7 @@ namespace BZROpenShim
                         ai2HasProducer = true;
                 });
                 const float gameTime = SafeGameTime();
-                if (aiHasProducer || gameTime > kLoadedGameTime)
+                if (SkirmishPolicy::IsLoadedGame(aiHasProducer, g_MissionSource, gameTime))
                 {
                     g_SpawnMs = GetTickCount64();
                     g_AiDeployHandled = true;
@@ -2227,6 +2226,11 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "launched map %s", next[0] ? next : "(cleared)");
             std::memcpy(g_LaunchedMap, next, sizeof(next));
             g_LaunchedMapUsed = false;
+        }
+
+        void NoteMissionLoading(const char* path)
+        {
+            g_MissionSource = SkirmishPolicy::ClassifyMissionPath(path);
         }
 
         void OnMainMenuBuilt()

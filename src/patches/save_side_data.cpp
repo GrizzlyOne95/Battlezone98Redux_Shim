@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "rally_save_policy.h"
 #include "save_side_data_policy.h"
+#include "skirmish.h"
 
 #include <Windows.h>
 
@@ -311,6 +312,7 @@ namespace BZROpenShim
             uint32_t __cdecl LoadGameDetour(char* path, int headerOnly)
             {
                 ResetSaveSideData();
+                Skirmish::NoteMissionLoading(path);
                 try
                 {
                     ReadTexts(path);

@@ -34,6 +34,9 @@ namespace BZROpenShim
         // installed). Empty clears it; the stock Instant Action screen clears
         // it so a plain IA load of the same map stays stock.
         void SetLaunchedMap(const char* stem);
+        // The engine is about to read this mission file (a map's .bzn or a
+        // save): tells a new game from a loaded one.
+        void NoteMissionLoading(const char* path);
         // The latched stem (lowercase), or empty.
         const char* LaunchedMap();
         // From the mission mount bridge, after the stock mount (0x0076E6C0,

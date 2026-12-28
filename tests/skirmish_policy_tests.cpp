@@ -244,6 +244,26 @@ static void TestScrapScout()
     Check(ordered, "keeps the nearest, in order, with their objects");
 }
 
+void TestLoadedGame()
+{
+    using namespace SkirmishPolicy;
+    Check(ClassifyMissionPath("multst32.bzn") == MissionSource::Map, "a map file is a new game");
+    Check(ClassifyMissionPath("MULTST32.BZN") == MissionSource::Map, "in either case");
+    Check(ClassifyMissionPath("Save\\game1.sav") == MissionSource::Save, "a save slot is a save");
+    Check(ClassifyMissionPath("Save\\auto.SAV") == MissionSource::Save, "and so is the autosave");
+    Check(ClassifyMissionPath(nullptr) == MissionSource::Unknown, "no path is unknown");
+    Check(ClassifyMissionPath("sav") == MissionSource::Unknown, "a short path is unknown");
+    Check(ClassifyMissionPath("map.txt") == MissionSource::Unknown, "another file is unknown");
+
+    Check(!IsLoadedGame(false, MissionSource::Map, 0.5f), "a new game spawns");
+    Check(!IsLoadedGame(false, MissionSource::Map, 15.0f), "also when the map took 15 s to load");
+    Check(IsLoadedGame(false, MissionSource::Save, 300.0f), "a save whose AI lost every producer does not spawn");
+    Check(IsLoadedGame(false, MissionSource::Save, 5.0f), "nor does an early save");
+    Check(IsLoadedGame(true, MissionSource::Map, 0.5f), "a map with an enemy base keeps it");
+    Check(IsLoadedGame(false, MissionSource::Unknown, 15.0f), "without the loader hook the clock decides");
+    Check(!IsLoadedGame(false, MissionSource::Unknown, 0.5f), "in both directions");
+}
+
 int main()
 {
     TestParseAi2();
@@ -256,6 +276,7 @@ int main()
     TestDecideEndThreeSides();
     TestStrategyGameType();
     TestScrapScout();
+    TestLoadedGame();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
     std::printf("skirmish_policy_tests: all checks passed\n");
