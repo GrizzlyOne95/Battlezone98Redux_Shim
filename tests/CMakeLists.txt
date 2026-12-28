@@ -1007,6 +1007,10 @@ openshim_add_test(producer_rally_policy_tests STD 20 SOURCES
     producer_rally_policy_tests.cpp
 )
 
+openshim_add_test(rally_save_policy_tests STD 20 SOURCES
+    rally_save_policy_tests.cpp
+)
+
 openshim_add_test(auto_group_policy_tests STD 20 SOURCES
     auto_group_policy_tests.cpp
 )
@@ -1029,10 +1033,6 @@ openshim_add_test(rts_commands_policy_tests STD 20 SOURCES
 
 openshim_add_test(stock_bug_fix_policy_tests STD 20 SOURCES
     stock_bug_fix_policy_tests.cpp
-)
-
-openshim_add_test(rally_save_policy_tests STD 20 SOURCES
-    rally_save_policy_tests.cpp
 )
 
 openshim_add_test(save_side_data_policy_tests STD 20 SOURCES

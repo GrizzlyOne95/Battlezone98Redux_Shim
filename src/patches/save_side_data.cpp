@@ -321,6 +321,7 @@ namespace BZROpenShim
                 }
                 // Every mission load, so a new game drops what an earlier save
                 // still had waiting.
+                QueueProducerRalliesFromSave({});
                 try
                 {
                     QueueProducerRalliesFromSave(ReadRallies(path));

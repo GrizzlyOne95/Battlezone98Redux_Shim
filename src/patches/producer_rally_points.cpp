@@ -2362,6 +2362,12 @@ namespace BZROpenShim::Hooks
     {
         if (!g_Enabled)
             rallies.clear();
+        {
+            // A tick between leaving the old mission and this load can have put its
+            // rallies back; a new producer on the same slot must not inherit one.
+            TableExclusive lock;
+            g_Table.ClearAll();
+        }
         g_Restore.Load(std::move(rallies));
     }
 
