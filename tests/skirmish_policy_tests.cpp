@@ -264,8 +264,9 @@ static void TestBonus()
     Check(!timer.Tick(189.0f, 130.0f), "then a full interval");
     Check(timer.Tick(190.0f, 130.0f), "second payment");
     Check(!timer.Tick(5.0f, 130.0f) && timer.Tick(15.0f, 130.0f), "a clock that went back starts over");
-    timer.StartLoaded(500.0f, 130.0f);
-    Check(!timer.Tick(510.0f, 130.0f) && timer.Tick(630.0f, 130.0f), "a loaded save waits a full interval");
+    timer.StartLoaded();
+    Check(!timer.Tick(500.0f, 65.0f) && !timer.Tick(564.0f, 65.0f) && timer.Tick(565.0f, 65.0f),
+          "a loaded save waits a full interval of its difficulty");
 }
 
 int main()

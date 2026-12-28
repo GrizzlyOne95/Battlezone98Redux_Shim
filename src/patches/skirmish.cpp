@@ -1132,8 +1132,8 @@ namespace BZROpenShim
                     g_Ai2Active = ai2HasProducer;
                     g_Ai2DeployHandled = true;
                     g_ObjectiveDone = true;
-                    g_Bonus.StartLoaded(gameTime, SkirmishPolicy::kBonusIntervalSeconds);
-                    g_Bonus2.StartLoaded(gameTime, SkirmishPolicy::kBonusIntervalSeconds);
+                    g_Bonus.StartLoaded();
+                    g_Bonus2.StartLoaded();
                     g_Phase = Phase::Spawned;
                     LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
                              g_Config.aiTeam, aiHasProducer ? "present" : "none", gameTime);

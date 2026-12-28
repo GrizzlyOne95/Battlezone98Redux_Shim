@@ -238,16 +238,13 @@ namespace BZROpenShim
         class BonusTimer
         {
         public:
-            void Clear() { m_started = false; }
+            void Clear() { m_started = m_loaded = false; }
 
             // A loaded save waits a full interval, so reloading earns nothing.
-            void StartLoaded(float now, float interval)
+            void StartLoaded()
             {
-                if (!std::isfinite(now))
-                    return;
-                m_started = true;
-                m_now = now;
-                m_due = now + interval;
+                m_started = false;
+                m_loaded = true;
             }
 
             // True when a payment is due.
@@ -259,7 +256,8 @@ namespace BZROpenShim
                 if (!m_started || now < m_now)
                 {
                     m_started = true;
-                    m_due = now + kBonusFirstSeconds;
+                    m_due = now + (m_loaded ? interval : kBonusFirstSeconds);
+                    m_loaded = false;
                 }
                 m_now = now;
                 if (now < m_due)
@@ -270,6 +268,7 @@ namespace BZROpenShim
 
         private:
             bool m_started = false;
+            bool m_loaded = false;
             float m_now = 0.0f;
             float m_due = 0.0f;
         };
