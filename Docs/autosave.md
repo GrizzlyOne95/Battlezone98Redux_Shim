@@ -78,6 +78,8 @@ Set `Enabled=1` to turn on engine-level automatic save creation. With `Enabled=0
 - The load screen gets a 12th button, "QuickSave" (label from `quick.label.txt`), directly below the injected AutoSave button (Y = 180 + 11 * 68), shown only while `quick.sav` exists. Both buttons are built by the same code in `src/patches/autosave_restart.cpp`, which sets both the click (`+0x154`) and hover (`+0x150`) callback slots.
 - Setting: `[QuickSave] QuickSaveEnabled=1` (default on; the key is not `Enabled` because Options rows need unique ini keys), and the **QuickSave Keys** row on **OpenShim Options → System**, next to the AutoSave rows. It applies immediately. The chords are rebindable, see Keys.
 
+Both rows get a DELETE button from the longer Load list, see `Docs/SAVE_LIST.md`.
+
 ## EXU coexistence
 
 EXU is not required. Its public C API does not currently expose the native save function, so OpenShim resolves the already-reverse-engineered BZR serializer directly rather than depending on Lua or `exu.dll`.

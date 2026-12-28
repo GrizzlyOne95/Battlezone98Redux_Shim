@@ -3511,6 +3511,66 @@
       "identity": "cdecl(flag, missionName): mounts the mission's mod/campaign folder (0x0076E6C0 mode 0, which falls back to the campaign global 0x0094FEE0 -> setter B 0x0076AE60). The stock load-slot handler FUN_004fddc0 calls it as (0x00572A70(), 0x00915540) after the header-only load (call at 0x004FDEC8)."
     },
     {
+      "name": "SaveFolderPath",
+      "address": "0x02CEEFE0",
+      "kind": "data",
+      "identity": "char[] save folder, no trailing separator. 0x00618FF0 (startup) copies _getcwd's result into it and appends \"\\save\" (written there as the immediates 0x7661735C, 0x65). The slot helpers 0x004FDC80, 0x004FDDC0, 0x004FDF00 and 0x004FE280 push it as the base path in front of \"game<N>.sav\". save_list.cpp reads it for the save list and Delete, so both work on the folder the game itself uses, and refuses a value that is not an absolute path ending in \\save."
+    },
+    {
+      "name": "SaveSlotGame",
+      "address": "0x004FDC80",
+      "expected": "55 8B EC 81 EC 80 00 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Save one slot, cdecl(int slot, const char* title), nonzero on success: copies title to 0x008E86D8, builds <save folder>\\game<slot>.sav and calls SaveGame 0x004FD190 (0x004FDD77). Refuses a slot outside 1..10 (0x004FDCCE, 0x004FDCD8). Callers: cUI_Save 0x007BA316 and a stress path that passes 1 (0x006187C8). save_list.cpp calls it in place of the redirected cUI_Save call. Exact GOG Redux 2.2.301."
+    },
+    {
+      "name": "SaveSlotDelete",
+      "address": "0x004FDF00",
+      "expected": "55 8B EC 83 EC 6C A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Delete one slot, cdecl(int slot), 1 when the file was removed: builds <save folder>\\game<slot>.sav and calls the CRT remove (0x004FDF8E); it removes no other file. Refuses a slot outside 1..10 (0x004FDF10, 0x004FDF1A). Its only callers are cUI_Save 0x007BA244 and 0x007BA343. save_list.cpp calls it in place of those two. Exact GOG Redux 2.2.301."
+    },
+    {
+      "name": "SaveSlotGameLimit",
+      "address": "0x004FDCD8",
+      "expected": "83 7D 08 0A 0F 8F CA 00 00 00",
+      "identity": "cmp dword [ebp+8],0Ah; jg to the refusing exit, the upper slot check inside SaveSlotGame 0x004FDC80. The immediate at +3 is a sign-extended byte; save_list.cpp raises it to 100."
+    },
+    {
+      "name": "SaveSlotLoadLimit",
+      "address": "0x004FDDDA",
+      "expected": "83 7D 08 0A 0F 8F 08 01 00 00",
+      "identity": "cmp dword [ebp+8],0Ah; jg to the refusing exit, the upper slot check inside the stock slot loader 0x004FDDC0 (called only by LoadScreenLoadSlot, 0x0078B1BD). save_list.cpp raises the byte at +3 to 100."
+    },
+    {
+      "name": "SaveSlotDeleteLimit",
+      "address": "0x004FDF1A",
+      "expected": "83 7D 08 0A 0F 8F AA 00 00 00",
+      "identity": "cmp dword [ebp+8],0Ah; jg to the refusing exit, the upper slot check inside SaveSlotDelete 0x004FDF00. save_list.cpp raises the byte at +3 to 100."
+    },
+    {
+      "name": "LoadScreenLoadSlot",
+      "address": "0x0078B130",
+      "expected": "55 8B EC 6A FF 68 48 E2 84 00 64 A1",
+      "identity": "cUI_Load slot loader, thiscall(int row), RET 4 (0x0078B1E7): ECX is the cUI_Load screen, row is 0-based. Sets the selection flag, advances the shell and calls 0x004FDDC0(row + 1). It uses row for nothing else, so a row above 9 is safe once SaveSlotLoadLimit is raised. The ten stock row click thunks (0x0078AEB0...) call it. save_list.cpp calls it for every game<N>.sav row."
+    },
+    {
+      "name": "SaveScreenSaveCall",
+      "address": "0x007BA316",
+      "expected": "E8 65 39 D4 FF 83 C4 08",
+      "identity": "call SaveSlotGame 0x004FDC80 in cUI_Save's save step 0x007BA2E0, with picked row (+0x2F4) + 1 as the slot and the title at +0x188; add esp,8 follows and EAX decides success. save_list.cpp redirects it to add the scroll position to the slot."
+    },
+    {
+      "name": "SaveScreenFailedDeleteCall",
+      "address": "0x007BA343",
+      "expected": "E8 B8 3B D4 FF 83 C4 04",
+      "identity": "call SaveSlotDelete 0x004FDF00 in cUI_Save's save step 0x007BA2E0 after a failed save, with picked row + 1 as the slot; add esp,4 follows, the result is not used. save_list.cpp redirects it to add the scroll position."
+    },
+    {
+      "name": "SaveScreenOverwriteDeleteCall",
+      "address": "0x007BA244",
+      "expected": "E8 B7 3C D4 FF 83 C4 04",
+      "identity": "call SaveSlotDelete 0x004FDF00 in cUI_Save's overwrite answer 0x007BA230 (reached from the question's button through 0x007BA210), with picked row + 1 as the slot; the save step 0x007BA2E0 follows. save_list.cpp redirects it to add the scroll position."
+    },
+    {
       "name": "HudPaletteGridSubmit",
       "address": "0x0043FB30",
       "expected": "55 8B EC 81 EC 30 08 00 00 A1 00 70 8E 00 33 C5 89 45 FC 8B 45 0C 89 85 D4 F7 FF FF 8B 4D 0C 8B",
