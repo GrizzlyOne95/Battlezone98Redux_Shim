@@ -6281,7 +6281,7 @@
     {
       "name": "TugSimulateLoadCargoCall",
       "address": "0x005ECC03",
-      "expected": "E8 B8 F8 FF FF",
+      "expected": "E8 B8 F8 FF FF 83 C4 04",
       "identity": "call TugLoadCargo in Tug::Simulate 0x005ECA60, deploy state 1 when its timer ends and the tug holds nothing. TugPiloted redirects it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
     },
     {
