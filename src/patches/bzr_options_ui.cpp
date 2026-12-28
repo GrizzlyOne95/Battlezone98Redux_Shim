@@ -344,8 +344,8 @@ namespace BZROpenShim
             layout.rowValueOffsetX = kColumnW - kPad - kValueW - kLabelInset;
             layout.rowValueWidth = kValueW;
             layout.rowValueTextWidth = kValueW - 20.0f;
-            layout.rowLabelWidth = layout.rowValueOffsetX - 22.0f;
-            layout.rowLabelTextWidth = layout.rowLabelWidth - 30.0f;
+            layout.rowLabelWidth = layout.rowValueOffsetX - 10.0f;
+            layout.rowLabelTextWidth = layout.rowLabelWidth - 4.0f;
             return layout;
         }
 
@@ -2414,6 +2414,16 @@ namespace BZROpenShim
             // buttons in the compact two-column layout.
             static const std::pair<const char*, const char*> kFriendlyLabels[] =
             {
+                { "Center On Recycler", "Find Recycler" },
+                { "DELETE THE SELECTED OBJECT", "Delete Selected" },
+                { "PRESS THE Nth BUTTON", "Press Nth Button" },
+                { "CYCLE MENU SELECTION", "Cycle Menu" },
+                { "PRESS TARGET COMMAND", "Target Command" },
+                { "TRIGGER SPECIAL WEAPON", "Special Weapon" },
+                { "FLIP TILE HORIZONTALLY", "Flip Tile Horiz." },
+                { "FLIP TILE VERTICALLY", "Flip Tile Vert." },
+                { "PLACE DIAGONAL TILE", "Diagonal Tile" },
+                { "TOGGLE MAP ELEVATION/MATERIAL", "Elevation View" },
                 { "Toggle Netdebug", "Network Debug" },
                 { "Mono Debug Toggle", "Debug Overlay" },
                 { "Mono Debug Next Screen", "Debug: Next Screen" },
