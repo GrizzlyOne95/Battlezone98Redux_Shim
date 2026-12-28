@@ -235,6 +235,9 @@ namespace BZROpenShim
     void EnsureOptionsParentCtorHookScaffold();
     void ResetOptionsUiResolvedState();
     void LogShimSettingsUiStatus();
+    // `text` as it fits a label `widthPx` wide (1440x1080 design space): cut and
+    // ended with "..." when it is wider in the shell font. UI thread only.
+    std::string FitShellLabelText(const std::string& text, float widthPx);
 
     // The Career shell screen (career_screen.cpp). False when this build
     // cannot host OpenShim screens.

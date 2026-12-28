@@ -118,6 +118,7 @@ Key = first cell of the row up to its first ` (`.
 | Camera shake setting | features:mission |
 | Master volume and mono audio | features:mission |
 | Keep sun on object teardown | smoke:mission |
+| Skirmish map and ship info | assert:ui-click |
 | Turret remote aim | manual:Multiplayer |
 
 ## patches.json patches
