@@ -116,6 +116,7 @@
 #include "hunt_slot_guard_install.h"
 #include "galaxy_resend_guard_install.h"
 #include "path_spawn_load_init_install.h"
+#include "ai_order_guards_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
 #include "lua_send_length_install.h"
@@ -365,6 +366,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // state, items and item count, and Execute then looped past the item array
     // (#1738). They now start at zero. Byte-guarded, always on.
     PATCH_STAGE(BZROpenShim::PathSpawnLoad::InstallPathSpawnLoadInitIfPossible());
+
+    // A turret read the AI task of the group leader it follows when that one had
+    // none, and the Armory took launch orders without a place. Crash-only, byte-guarded, always on.
+    PATCH_STAGE(BZROpenShim::AiOrderGuards::InstallAiOrderGuardsIfPossible());
 
     // The build menu indexed its 3-entry team colour array with a team clamped
     // to 0..3, so team 3+ drew in the stack cookie's colour. Clamp max becomes 2.
