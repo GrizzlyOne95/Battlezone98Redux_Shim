@@ -1387,7 +1387,7 @@ namespace BZROpenShim
                 int scrap = 0, cap = 0;
                 if (!ReadTeamScrap(team, scrap, cap))
                     return;
-                const bool ok = SafeSetScrap(team, (std::min)(scrap + bonus.scrap, cap)) && SafeAddPilot(team, bonus.pilots);
+                const bool ok = SafeSetScrap(team, (std::max)(scrap, (std::min)(scrap + bonus.scrap, cap))) && SafeAddPilot(team, bonus.pilots);
                 LogShimA(LogLevel::Info, kComponent, "team %d bonus: %d scrap (had %d of %d), %d pilots (%s)", team, bonus.scrap,
                          scrap, cap, bonus.pilots, ok ? "ok" : "faulted");
             }
