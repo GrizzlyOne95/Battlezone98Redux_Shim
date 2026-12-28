@@ -139,7 +139,17 @@ checked by `scripts/audit_vtable_hooks.py`.
   the point too. The HUD parts are hidden when the point is behind the camera
   or off screen, and outside the views the stock reticle draws in.
 - The rally goes away when the producer dies, when the mission ends or is
-  reloaded, or when the feature is switched off. Rallies are not saved.
+  reloaded, or when the feature is switched off.
+- **Saves:** every save (manual, AutoSave, QuickSave) keeps the rallies in
+  `<save>.openshim-rallies` next to it, and loading that save puts them back.
+  The save itself stays stock. Handles change across a load, so each rally is
+  stored with its producer's ODF and position, and goes to the player's
+  producer of that ODF within 8 m. The file is ignored unless it was written
+  for exactly that save (size and hash). For 20 s after the first playable
+  tick a mission reset (EXU's start-up) queues them again instead of losing
+  them; setting or clearing a rally by hand ends that. Rules in
+  `include/rally_save_policy.h`, file handling in `save_side_data.cpp`. From
+  OpenShim Extended (d8bd9fd3 to f914af61).
 - V passes through untouched when: no eligible producer is selected, the map
   editor is active, Ctrl or Alt is held, the feature is off, the session is
   multiplayer and the mission has not opted in (see Co-op), the pause menu or a shell screen is up, or there is no world.
@@ -315,7 +325,7 @@ on live. Install runs once per process.
 - The ground hit comes from the smart reticle, whose ray stops at about 200 m;
   a point further away cannot be picked.
 - Up to 32 rallies at once; past that, V on a new producer is ignored (logged).
-- Not saved: a loaded game has no rallies.
+- A save made without OpenShim, or before this was added, has no rallies.
 - The beacon looks the same as a stock nav beacon; the HUD label tells them
   apart. No tint.
 - While the game is paused the beacons stay as they were (the tick is the

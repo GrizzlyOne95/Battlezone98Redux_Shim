@@ -16,6 +16,7 @@
 
 #include "bzr_hooks.h"
 #include "rts_markers.h"
+#include "rally_save_policy.h"
 #include "scrap_probe_cache_policy.h"
 #include "rts_build_queue_policy.h"
 #include "rts_order_queue_policy.h"
@@ -1522,6 +1523,11 @@ namespace BZROpenShim
         void ReloadProducerRallyPointsConfig();
         void RefreshProducerRallyPointsState();
         void ResetProducerRallyPoints();
+        // Save and load (save_side_data.cpp), game thread. Collect: every rally
+        // whose producer is alive. Queue: replaces the rallies waiting to be put
+        // back once the loaded mission runs; empty for a new game.
+        std::vector<RallySave::SavedRally> CollectProducerRalliesForSave();
+        void QueueProducerRalliesFromSave(std::vector<RallySave::SavedRally> rallies);
         // Mission-scoped network-game opt-in (SDK OpenShimSetRallyPointsAllowedInNetwork).
         bool SetProducerRallyPointsNetworkAllowed(bool allowed);
         // The rally key ([Gameplay] RallyKey) as the key-binding editor sees
