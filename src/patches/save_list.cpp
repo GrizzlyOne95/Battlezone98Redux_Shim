@@ -29,8 +29,6 @@
 //     cmp dword [ebp+8], 0Ah; that immediate is raised to kMaxSlots.
 
 #include <Windows.h>
-#include <objbase.h>
-#include <shellapi.h>
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -39,6 +37,10 @@
 #include "patcher.h"
 #include "save_list_policy.h"
 #include "shell_screens.h"
+
+// After our headers: these define `small`, a member name in bzr_string.h.
+#include <objbase.h>
+#include <shellapi.h>
 
 #include <cstdint>
 #include <cstdio>
