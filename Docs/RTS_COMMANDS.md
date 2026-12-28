@@ -418,7 +418,9 @@ category or command-bar slot (their team slot stays -1).
   rectangle are appended with the same stock projection
   (`SelectRectWorldToScreen` 0x00497780 with SelectRect's own
   [0x00917594] current camera) and inclusive point test, capacity
-  checked and duplicate free. Both satellite extras follow
+  checked and duplicate free. While `ExtendedUnitCap` is active, units
+  without a team slot (past the tenth of their category) are appended the
+  same way. Both satellite extras follow
   `RtsPersonOrders` / `RtsGunTowerOrders` respectively and stay off
   with them; a row mismatch leaves the drag and the clicks stock.
   Area select (X) and idle select (J) treat persons as their own
