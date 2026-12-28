@@ -118,7 +118,7 @@ namespace BZROpenShim::ContextualHud
         const int side = width < height ? width : height;
         return side < 3 ? 0 : (side * 3 + 5) / 10;
     }
-    inline uint32_t ScaleAlpha(uint32_t color, float opacity)
+    inline uint32_t ScaleAlpha(uint32_t color, float opacity) noexcept
     {
         if (!std::isfinite(opacity) || opacity >= 1) return color;
         const auto alpha = static_cast<uint32_t>(std::lround((color >> 24) * std::max(0.0f, opacity)));
