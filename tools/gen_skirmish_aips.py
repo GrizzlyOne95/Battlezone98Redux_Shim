@@ -16,6 +16,11 @@ placed holds back nothing else. They cost no pilots, and OpenShim's pilot gate
 (AIStrandedCredit) skips units the AI has no pilots for, so at 0 pilots the
 plan goes straight to them.
 
+Gun towers come last in the Base account, after the solar plant they need. The
+planner does not check power: it takes the first free spot outward from the base
+centre, and the plant reaches 200 m, so building it first is what powers them.
+Every Constructor builds only the solar plant, whatever the world.
+
 Run: python tools/gen_skirmish_aips.py
 """
 from pathlib import Path
@@ -23,10 +28,10 @@ from pathlib import Path
 # Per faction: what the Recycler and Factory build (stock ODF buildItem lists).
 # The Black Dog Recycler builds the NSDF Constructor, which builds NSDF buildings.
 FACTIONS = {
-    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl", constructor="avcnst", barracks="abbarr"),
-    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl", constructor="svcnst", barracks="sbbarr"),
-    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None, constructor="cvcnst", barracks="cbbarr"),
-    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl", constructor="avcnst", barracks="abbarr"),
+    "av": dict(name="NSDF", fighter="avfigh", tank="avtank", heavy=None, walker="avwalk", artillery="avartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe"),
+    "sv": dict(name="CCA", fighter="svfigh", tank="svtank", heavy=None, walker="svwalk", artillery="svartl", constructor="svcnst", barracks="sbbarr", power="sbspow", tower="sbtowe"),
+    "cv": dict(name="CRA", fighter="cvfigh", tank="cvtnk", heavy="cvhtnk", walker=None, artillery=None, constructor="cvcnst", barracks="cbbarr", power="cbspow", tower="cbtowe"),
+    "bv": dict(name="Black Dogs", fighter="bvraz", tank="bvtank", heavy=None, walker="bvwalk", artillery="bvartl", constructor="avcnst", barracks="abbarr", power="abspow", tower="abtowe"),
 }
 
 # Perceived strength per unit type (My_Matchings), for every faction so the
@@ -144,7 +149,7 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2)])}
+{rows([(17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 2), (15, f["power"], "NUMBER_TO_HAVE", 1), (14, f["tower"], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];

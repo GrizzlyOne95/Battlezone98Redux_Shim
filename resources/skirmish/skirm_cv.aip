@@ -93,6 +93,8 @@ ACCOUNT Base[MAX_ACCOUNT_LENGTH];
 #DATA
     17, "cvcnst", NUMBER_TO_HAVE, 1;
     16, "cbbarr", NUMBER_TO_HAVE, 2;
+    15, "cbspow", NUMBER_TO_HAVE, 1;
+    14, "cbtowe", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];
