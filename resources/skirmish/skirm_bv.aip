@@ -70,6 +70,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     18, "bvscav", NUMBER_TO_HAVE, 5;
     17, "avcnst", NUMBER_TO_HAVE, 1;
     16, "abbarr", NUMBER_TO_HAVE, 1;
+    15, "bvtank", NUMBER_TO_HAVE, 2;
     7, "abbarr", NUMBER_TO_HAVE, 2;
     6, "abhang", NUMBER_TO_HAVE, 1;
 #END_DATA

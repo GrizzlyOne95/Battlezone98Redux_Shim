@@ -70,6 +70,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     18, "cvscav", NUMBER_TO_HAVE, 5;
     17, "cvcnst", NUMBER_TO_HAVE, 1;
     16, "cbbarr", NUMBER_TO_HAVE, 1;
+    15, "cvtnk", NUMBER_TO_HAVE, 2;
     7, "cbbarr", NUMBER_TO_HAVE, 2;
     6, "cbhang", NUMBER_TO_HAVE, 1;
 #END_DATA

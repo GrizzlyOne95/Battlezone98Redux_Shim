@@ -70,6 +70,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     18, "svscav", NUMBER_TO_HAVE, 5;
     17, "svcnst", NUMBER_TO_HAVE, 1;
     16, "sbbarr", NUMBER_TO_HAVE, 1;
+    15, "svtank", NUMBER_TO_HAVE, 2;
     7, "sbbarr", NUMBER_TO_HAVE, 2;
     6, "sbhang", NUMBER_TO_HAVE, 1;
 #END_DATA

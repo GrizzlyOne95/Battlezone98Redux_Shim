@@ -17,7 +17,9 @@ tie. So the army, which keeps spending, takes nearly all of it, and an account
 listed after it never saves up more than the cheapest unit costs. A Constructor
 (8 scrap) asked for there came after 8 to 12 minutes, with the AI out of pilots.
 The first account is different: it spends from the team's whole scrap. It holds
-the Constructor, the Barracks and the hangar (7 and 8 scrap); Base comes next,
+the Constructor, the Barracks and the hangar (7 and 8 scrap), and two tanks before
+the second Barracks: on Easy and in Strategy Simulator the AI gets no bonus scrap,
+and with every tank in Offense it had none for 8 minutes. Base comes next,
 before Defense and Offense, with what costs 6 or less. A building that cannot be
 placed holds back only what is below it in its own account.
 
@@ -145,7 +147,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5), (17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 1), (7, f["barracks"], "NUMBER_TO_HAVE", 2), (6, f["hangar"], "NUMBER_TO_HAVE", 1)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5), (17, f["constructor"], "NUMBER_TO_HAVE", 1), (16, f["barracks"], "NUMBER_TO_HAVE", 1), (15, f["tank"], "NUMBER_TO_HAVE", 2), (7, f["barracks"], "NUMBER_TO_HAVE", 2), (6, f["hangar"], "NUMBER_TO_HAVE", 1)])}
 #END_DATA
 
 ACCOUNT Base[MAX_ACCOUNT_LENGTH];
