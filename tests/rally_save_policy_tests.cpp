@@ -2,6 +2,8 @@
 #include "rally_save_policy.h"
 #include "test_check.h"
 
+#include <cstdio>
+
 using OpenShimTest::Check;
 using namespace BZROpenShim;
 using namespace BZROpenShim::RallySave;
@@ -11,7 +13,7 @@ namespace
     SavedRally MakeRally(const char* odf, float x, float z, float rallyX)
     {
         SavedRally rally;
-        std::strncpy(rally.odf, odf, kOdfSize - 1);
+        std::snprintf(rally.odf, kOdfSize, "%s", odf);
         rally.producer[0] = x;
         rally.producer[2] = z;
         rally.rally[0] = rallyX;
@@ -22,7 +24,7 @@ namespace
     {
         Candidate candidate;
         candidate.object = object;
-        std::strncpy(candidate.odf, odf, kOdfSize - 1);
+        std::snprintf(candidate.odf, kOdfSize, "%s", odf);
         candidate.position[0] = x;
         candidate.position[2] = z;
         return candidate;
