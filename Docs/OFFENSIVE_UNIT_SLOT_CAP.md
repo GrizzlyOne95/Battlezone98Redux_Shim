@@ -195,6 +195,12 @@ so single player or a co-op map whose host turned it on):
   not take the entries the page shows as gaps.
 - Space selects a slotless unit of a paged category (rts_commands.cpp
   `SelectGetCommandCore`): stock GetCommand refuses `teamSlot < 0`.
+- A box dragged in the satellite view takes slotless units of a paged category
+  too, from both pages (`AppendSatelliteDragEligible`): stock
+  `ControlPanel::SelectRect` skips them at the same `teamSlot < 0` test, so a
+  box over a large group left out every unit past the tenth of its category.
+  From OpenShim Extended (a19bf48a), on the hook the person and gun tower
+  orders already use.
 
 `[Gameplay] ExtendedBuildingCap` (off by default; single player, or the co-op
 host's choice through `CoopGameplay::ExtendedBuildingCap`): the
