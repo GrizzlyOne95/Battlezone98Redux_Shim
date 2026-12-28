@@ -10,7 +10,9 @@
 // the target class's category ([class+0x1C]) is 1 or 6, and the target has no
 // AI process ([obj+0xFC] == 0: an empty craft). A piloted craft of the same
 // set falls through to FriendP and gets CMD_FOLLOW (5). The wrapper runs the
-// stock function first and turns that one CMD_FOLLOW into CMD_PICKUP.
+// stock function first and turns that one CMD_FOLLOW into CMD_PICKUP. The same
+// rule then guards the two places the pickup itself refused a piloted craft,
+// and CarriedAiHeld decides when the carried craft's AI is held (issue #1929).
 
 #include <cstdint>
 
@@ -42,16 +44,22 @@ namespace BZROpenShim
             uint32_t targetSig = 0;     // target class +0x14
             int targetCategory = 0;     // target class +0x1C
             bool targetHasAiProcess = false;  // target +0xFC != 0: piloted
+            bool targetIsCargo = true;  // target +0x9C: already carried
+            int targetDeployState = 1;  // target +0x228: 0 = undeployed
+            bool tugIsCargo = true;     // tug +0x9C: itself carried (so its
+                                        // carrier can never become its cargo)
         };
 
         // True only for the one case the option adds: the player's tug, empty,
-        // asked about a piloted craft (not the player's own, not a person) of
-        // its own team, in a single-player session.
+        // asked about a piloted craft (not the player's own, not a person, not
+        // deployed, not carried) of its own team, in a single-player session.
         inline bool PilotedPickupAllowed(const Query& q)
         {
             if (q.stockCommand != kCmdFollow || !q.optionOn || !q.singlePlayer || !q.readOk)
                 return false;
             if (q.tugHasCargo || q.targetIsUser || q.targetIsTug)
+                return false;
+            if (q.targetIsCargo || q.tugIsCargo || q.targetDeployState != 0)
                 return false;
             if (q.tugTeam <= 0 || q.tugTeam != q.targetTeam || q.tugTeam != q.userTeam)
                 return false;
@@ -66,6 +74,30 @@ namespace BZROpenShim
         inline int Decide(const Query& q)
         {
             return PilotedPickupAllowed(q) ? kCmdPickup : q.stockCommand;
+        }
+
+        // What the AI step knows about a craft that is some tug's cargo.
+        struct CarriedQuery
+        {
+            bool optionOn = false;
+            bool singlePlayer = false;
+            bool readOk = false;
+            bool craftIsUser = true;       // the player's own craft
+            bool processIsCrafts = false;  // craft +0xFC is the process asked about
+            bool carrierIsTug = false;     // craft +0xA0 has the Tug vtable
+            bool carrierHoldsCraft = false;  // carrier +0x300 == craft
+            int carrierTeam = -1;
+            int userTeam = -3;
+        };
+
+        // True while the craft hangs from the player's tug: its AI step is
+        // skipped (orders stay queued) and its controls are zeroed. It ends by
+        // itself on the first step after the drop.
+        inline bool CarriedAiHeld(const CarriedQuery& q)
+        {
+            return q.optionOn && q.singlePlayer && q.readOk && !q.craftIsUser && q.processIsCrafts &&
+                   q.carrierIsTug && q.carrierHoldsCraft && q.carrierTeam > 0 &&
+                   q.carrierTeam == q.userTeam;
         }
     }
 

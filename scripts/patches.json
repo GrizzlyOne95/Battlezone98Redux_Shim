@@ -6261,6 +6261,60 @@
       "identity": "Tug::GetCommand(GameObject* target), thiscall ret 4 (c2 04 00 at 0x005ED1DE); TugVtable slot 13. Same control flow as the 1.5 symbol Tug::GetCommand 0x004B3148: class = [target+0x18] vtable slot 0 (ecx = target+0x18), sig [class+0x14], category [class+0x1C]; GetActiveMode 0x0046FC10 must be 1; CMD_PICKUP (7) when the tug cargo [this+0x300] is 0 and either category 2/5 with a portable target (vtable +0x28) or category 1/6 with no AI process ([target+0xFC] via 0x0045BDF0); otherwise CMD_FOLLOW (5) when FriendP 0x004DB510. TugPiloted calls it first and turns that CMD_FOLLOW into CMD_PICKUP for a piloted own-team craft. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), disassembled from the shipped image 2026-12-11."
     },
     {
+      "name": "TugPickupVtable",
+      "address": "0x00889288",
+      "kind": "data",
+      "identity": "RTTI .?AVTugPickup@@ primary vtable; slot 15 (0x008892C4) holds TugPickup::DoNear. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugPickupDoNear",
+      "address": "0x005EFE30",
+      "expected": "55 8B EC 81 EC 28 02 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "TugPickup::DoNear, thiscall with no stack arguments; TugPickupVtable slot 15; 1.5 symbol TugPickup::DoNear 0x00466909. Runs within 30 m of the target. task +0x10 = tug, +0x18 = target object, +0x0C = result; ends the task (0x0D) when the target's GetHitch (primary vtable slot 10, returns +0x220) is 0, which Craft::Simulate 0x004AB380 makes true for every craft with an AI process. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugLoadCargo",
+      "address": "0x005EC4C0",
+      "expected": "55 8B EC 83 EC 58 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "LoadCargo(Tug*), cdecl: hitches the nearest object within 30 m that has a hitch, is not carried and has no AI process (+0xFC). Only caller: TugSimulateLoadCargoCall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugSimulateLoadCargoCall",
+      "address": "0x005ECC03",
+      "expected": "E8 B8 F8 FF FF",
+      "identity": "call TugLoadCargo in Tug::Simulate 0x005ECA60, deploy state 1 when its timer ends and the tug holds nothing. TugPiloted redirects it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugSetCargo",
+      "address": "0x005ED4B0",
+      "expected": "55 8B EC 83 EC 14 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Tug::SetCargo(GameObject*), thiscall ret 4: sets cargo +0x9C = 1 and +0xA0 = tug, tug +0x31C = cargo hitch, tug +0x300 = cargo; 0 releases the old cargo onto the terrain. 1.5 symbol Tug::SetCargo 0x004B3377. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugProcessVtable",
+      "address": "0x00889264",
+      "kind": "data",
+      "identity": "RTTI .?AVTugProcess@@ primary vtable. Process +0x18 = current state (4 = PICKUP), +0x30 = ordered target handle. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugFriendVtable",
+      "address": "0x008892CC",
+      "kind": "data",
+      "identity": "RTTI .?AVTugFriend@@ primary vtable; same fields as TugProcess. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "TugEnemyVtable",
+      "address": "0x00889240",
+      "kind": "data",
+      "identity": "RTTI .?AVTugEnemy@@ primary vtable; same fields as TugProcess. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
+      "name": "AiMissionProcessDoneTest",
+      "address": "0x0045D387",
+      "expected": "8B 45 EC 83 78 14 00 75 0D",
+      "identity": "AiMission::Update 0x0045D240, process loop: mov eax,[ebp-14h] (the AiProcess); cmp [eax+14h],0; jne 0x0045D39D, which skips the Execute call at 0x0045D398 (vtable slot 7). TugPiloted replaces the first 7 bytes with a call that returns the same flag, so the jne stays. The 5 bytes at 0x0045D398 belong to EXU (PathBlock::AiStepCall). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-27. Issue #1929."
+    },
+    {
       "name": "GameObjectHandleGetObj",
       "address": "0x00462630",
       "expected": "55 8B EC 51 8B 45 08 50 E8 23 7A 07 00",

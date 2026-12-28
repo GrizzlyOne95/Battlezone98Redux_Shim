@@ -71,7 +71,7 @@ were not all searched for results; check the PR before writing a test.
 | MultGMission spawn path guard |  | Implemented, patch sites verified; multiplayer repro pending |
 | MachineGun cannon parameters | | Firing path done 2026-12-16 (`lcbench_weaponkeys`). Open: sound by ear, `dryFireSound`, spread |
 | Launcher salvo and shot variance | | Implemented, live-tested (salvo, kill switch); spread visual pending |
-| Tugs pick up piloted craft | `[Gameplay] TugPiloted` | FAILED 2026-12-27: offered but never picked up, #1929. `Docs/live_tests/2026-12-27-backlog-sweep.md` |
+| Tugs pick up piloted craft | `[Gameplay] TugPiloted` | Done 2026-12-27 (pickup, carry, drop, script Pickup, Tug death, save/load). Open: relic pickup. `Docs/live_tests/2026-12-27-tug-piloted-pickup.md` |
 | FPS-style pilot aiming | `[Gameplay] PilotFpsAim` | Implemented, unit tested; not live-tested (#1619) |
 | Tuggable buildings | `[BuildingClass] tuggable` | Single player done 2026-12-16 (`lcbench_tug`). Open: network games |
 | Remote pose hold | `OpenShimHoldRemotePose` | Done 2026-12-27: PASS on two local clients (`coop-remote-pose-hold`). `Docs/live_tests/2026-12-27-menu-and-option-rows.md` |

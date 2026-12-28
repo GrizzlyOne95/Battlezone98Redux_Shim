@@ -3875,9 +3875,10 @@ AllowNeutralAttackOrders = 0
 
 ; Tugs pick up piloted craft (#1308). With your tug selected and empty,
 ; pointing it at one of your own team's piloted vehicles (not your own ship,
-; not a pilot) offers Pick Up instead of Follow, as stock does for an empty
-; vehicle. Experimental: what the carried craft's own AI does while it hangs
-; from the tug is not tested yet. Read once at startup. Single player only.
+; not a pilot, not deployed) offers Pick Up instead of Follow, as stock does
+; for an empty vehicle, and the tug carries and drops it. While it hangs from
+; the tug the vehicle does not drive or fire; it resumes its orders when
+; dropped. Experimental. Read once at startup. Single player only.
 ; Env kill switch: OPENSHIM_DISABLE_TUG_PILOTED=1.
 ; Accepted: boolean. Default: OFF.
 TugPiloted = 0

@@ -27,6 +27,24 @@ namespace
         q.targetSig = 0x54414E4Bu;  // any non-person signature
         q.targetCategory = P::kCraftCategoryA;
         q.targetHasAiProcess = true;
+        q.targetIsCargo = false;
+        q.targetDeployState = 0;
+        q.tugIsCargo = false;
+        return q;
+    }
+
+    P::CarriedQuery Held()
+    {
+        P::CarriedQuery q;
+        q.optionOn = true;
+        q.singlePlayer = true;
+        q.readOk = true;
+        q.craftIsUser = false;
+        q.processIsCrafts = true;
+        q.carrierIsTug = true;
+        q.carrierHoldsCraft = true;
+        q.carrierTeam = 1;
+        q.userTeam = 1;
         return q;
     }
 
@@ -104,6 +122,51 @@ namespace
         q = Allowed();
         q.targetHasAiProcess = false;
         Check(P::Decide(q) == P::kCmdFollow, "an empty craft is stock's own case");
+        q = Allowed();
+        q.targetIsCargo = true;
+        Check(P::Decide(q) == P::kCmdFollow, "already carried by a tug");
+        q = Allowed();
+        q.tugIsCargo = true;
+        Check(P::Decide(q) == P::kCmdFollow, "the tug is itself carried");
+        for (int state : { 1, 2, 3 })
+        {
+            q = Allowed();
+            q.targetDeployState = state;
+            Check(P::Decide(q) == P::kCmdFollow, "deployed or changing");
+        }
+    }
+
+    void TestCarriedAi()
+    {
+        Check(!P::CarriedAiHeld(P::CarriedQuery{}), "default: AI runs");
+        Check(P::CarriedAiHeld(Held()), "carried by the player's tug: held");
+        P::CarriedQuery q = Held();
+        q.optionOn = false;
+        Check(!P::CarriedAiHeld(q), "option off");
+        q = Held();
+        q.singlePlayer = false;
+        Check(!P::CarriedAiHeld(q), "network game");
+        q = Held();
+        q.readOk = false;
+        Check(!P::CarriedAiHeld(q), "faulted read");
+        q = Held();
+        q.craftIsUser = true;
+        Check(!P::CarriedAiHeld(q), "the player's own craft");
+        q = Held();
+        q.processIsCrafts = false;
+        Check(!P::CarriedAiHeld(q), "another object's process");
+        q = Held();
+        q.carrierIsTug = false;
+        Check(!P::CarriedAiHeld(q), "carrier is not a tug");
+        q = Held();
+        q.carrierHoldsCraft = false;
+        Check(!P::CarriedAiHeld(q), "dropped");
+        q = Held();
+        q.carrierTeam = 2;
+        Check(!P::CarriedAiHeld(q), "an AI team's tug");
+        q = Held();
+        q.carrierTeam = q.userTeam = 0;
+        Check(!P::CarriedAiHeld(q), "team 0");
     }
 
     void TestTuggableBuildings()
@@ -130,6 +193,7 @@ int main()
     TestStockResultKept();
     TestGates();
     TestTargets();
+    TestCarriedAi();
     TestTuggableBuildings();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
