@@ -113,6 +113,7 @@
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
 #include "follow_task_weapon_guard_install.h"
+#include "hunt_slot_guard_install.h"
 #include "galaxy_resend_guard_install.h"
 #include "path_spawn_load_init_install.h"
 #include "build_menu_team_color_install.h"
@@ -355,6 +356,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // check; a follower with no weapon in its mask slots crashed (#1648). The
     // block now takes its own "no fire" exit. Crash-only, byte-guarded, always on.
     PATCH_STAGE(BZROpenShim::FollowTaskWeapon::InstallFollowTaskWeaponGuardIfPossible());
+
+    // A hunting unit asked a destroyed object left in a team slot for its
+    // position (pure virtual call). The slot is cleared first. Crash-only, byte-guarded, always on.
+    PATCH_STAGE(BZROpenShim::HuntSlotGuard::InstallHuntSlotGuardIfPossible());
 
     // A savegame load recreated PathSpawn with leftover heap memory as its
     // state, items and item count, and Execute then looped past the item array

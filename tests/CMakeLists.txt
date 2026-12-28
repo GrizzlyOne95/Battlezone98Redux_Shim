@@ -1035,6 +1035,10 @@ openshim_add_test(stock_bug_fix_policy_tests STD 20 SOURCES
     stock_bug_fix_policy_tests.cpp
 )
 
+openshim_add_test(hunt_slot_guard_policy_tests STD 20 SOURCES
+    hunt_slot_guard_policy_tests.cpp
+)
+
 openshim_add_test(save_side_data_policy_tests STD 20 SOURCES
     save_side_data_policy_tests.cpp
 )

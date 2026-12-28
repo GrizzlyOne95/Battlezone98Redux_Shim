@@ -10383,6 +10383,18 @@
       "identity": "FollowTask::DoState close-follow fire block: mov ecx,[ebp-14h] task / mov edx,[ecx+0B4h] weapon / mov eax,[edx+8] (exe+0xD3E7C, null when no weapon is in the mask slots) / cmp [eax+0Ch],'DISP' / jz 0x004D3FD7. follow_task_weapon_guard.cpp replaces the first 12 bytes with a jmp to a thunk that takes the jz target when the weapon or its class is null (#1648)."
     },
     {
+      "name": "HuntTaskChooseNextSpot",
+      "address": "0x004F1A40",
+      "expected": "55 8B EC 81 EC F0 00 00 00 A1 00 70 8E 00 33 C5 89 45 FC 89 8D 5C FF FF FF C7 85 54 FF FF FF 00",
+      "identity": "HuntTask::Choose_Next_Spot, thiscall (HuntTask*, VECTOR_3D* out), ret 4. For every team 0..15 that is not a friend it walks Team::teamSlot[0..90] (TeamPointerTable) and calls slot 3 (position) of the DistributedObject vtable at object+0x18 on each visible candidate. A crash dump taken by OpenShim Extended has the return address 0x004F1C61: the call at 0x004F1C5F reached _purecall through the abstract vtable (DistributedObjectAbstractVtable) on a slot whose object was destroyed. Bytes and identity from OpenShim Extended e0a9e3df (GOG Redux 2.2.301, SHA256 8D71F56C...3377413)."
+    },
+    {
+      "name": "DistributedObjectAbstractVtable",
+      "address": "0x00878E94",
+      "kind": "data",
+      "identity": "Abstract DistributedObject vtable (RTTI .?AVDistributedObject@@): slots 0, 1 and 3 are the _purecall import thunk 0x0083E98E. An object carries it at +0x18 only once its destructor chain has run. Also the table behind the crash described in bzr_hooks_internal.h at IsLikelyGameObjectEntry. hunt_slot_guard.cpp checks the three slots before it uses the row."
+    },
+    {
       "name": "PathSpawnLoadConstructor",
       "address": "0x0059C1D0",
       "expected": "55 8B EC 51 89 4D FC 8B 4D FC E8 31 53 EC FF 8B 45 FC C7 00 8C 55 88 00 8B 45 FC 8B E5 5D C3",
