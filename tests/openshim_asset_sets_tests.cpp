@@ -395,6 +395,34 @@ return {
         Check(RemoveOpenShimLegacyWidgetFiles(legacy, owned) == 1 && !fs::exists(legacy),
               "a folder emptied by the cleanup is removed");
     }
+
+    void TestMarkerRepairsOutOfBandChanges()
+    {
+        TempDir temp;
+        const fs::path item = temp.path / "item";
+        const fs::path game = temp.path / "game";
+        const OpenShimAssetSet set = MakeSet("renderer", "openshim\\renderer\\enhanced",
+            "openshim\\renderer\\enhanced", item,
+            { { "resources.version", "3" }, { "a.glsl", "void main(){}" }, { "sub\\b.dds", "dds" } });
+        const fs::path live = game / "openshim" / "renderer" / "enhanced";
+
+        auto outcome = SyncOpenShimAssetSet(item, game, set, VersionIsThree);
+        Check(outcome.result == OpenShimAssetSyncResult::Installed, "initial install succeeds");
+
+        // Overwrite a live file out of band while leaving the marker intact.
+        Put(live / "a.glsl", "stale-overwritten-shader");
+        outcome = SyncOpenShimAssetSet(item, game, set, VersionIsThree);
+        Check(outcome.result == OpenShimAssetSyncResult::Installed,
+              "matching marker with out-of-band file modification triggers re-sync");
+        Check(Get(live / "a.glsl") == "void main(){}", "out-of-band overwritten file is repaired");
+
+        // Delete a live file out of band while leaving the marker intact.
+        fs::remove(live / "sub" / "b.dds");
+        outcome = SyncOpenShimAssetSet(item, game, set, VersionIsThree);
+        Check(outcome.result == OpenShimAssetSyncResult::Installed,
+              "matching marker with deleted live file triggers re-sync");
+        Check(Get(live / "sub" / "b.dds") == "dds", "out-of-band deleted file is restored");
+    }
 }
 
 int main()
@@ -406,6 +434,7 @@ int main()
     TestWidgetsSync();
     TestWidgetsLegacyDestination();
     TestRemoveLegacyWidgetFiles();
+    TestMarkerRepairsOutOfBandChanges();
 
     if (OpenShimTest::FailureCount() == 0)
         std::puts("openshim_asset_sets_tests: PASS");
