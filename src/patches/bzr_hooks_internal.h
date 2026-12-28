@@ -1904,6 +1904,15 @@ namespace BZROpenShim
         uint32_t OptionsPageStressScreen(const char* name, const char*& why);
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
+        // Longer Load and Save lists with a Delete button (save_list.cpp).
+        void InstallSaveListIfPossible();
+        // The AutoSave (0) and QuickSave (1) rows under the ten stock Load
+        // rows (autosave_restart.cpp): the save file a row shows on `screen`
+        // (false when it has no button there), and a re-read after that file
+        // was deleted.
+        bool PinnedLoadRowFile(int index, void* screen, std::wstring& fileName);
+        void RefreshPinnedLoadRow(int index);
+        bool LoadSaveFileFromLoadScreen(void* screen, const char* savePath, const char* logName);
         // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).
         void InstallSkirmishScreenIfPossible();
         // True when the Skirmish screen offers <stem> as a workshop/addon map

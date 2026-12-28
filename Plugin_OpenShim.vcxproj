@@ -183,6 +183,7 @@
     <ClCompile Include="src\patches\object_crash_guards.cpp" />
     <ClCompile Include="src\patches\stock_bug_fixes.cpp" />
     <ClCompile Include="src\patches\save_side_data.cpp" />
+    <ClCompile Include="src\patches\save_list.cpp" />
     <ClCompile Include="src\patches\gated_stock_fixes.cpp" />
     <ClCompile Include="src\patches\private_chat_bounds.cpp" />
     <ClCompile Include="src\patches\mesh_bone_assignments.cpp" />
@@ -844,6 +845,7 @@
     <ClInclude Include="include\object_crash_guards.h" />
     <ClInclude Include="include\stock_bug_fixes.h" />
     <ClInclude Include="include\stock_bug_fix_policy.h" />
+    <ClInclude Include="include\save_list_policy.h" />
     <ClInclude Include="include\save_side_data.h" />
     <ClInclude Include="include\save_side_data_policy.h" />
     <ClInclude Include="include\private_chat_bounds.h" />

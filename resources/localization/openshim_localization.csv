@@ -288,6 +288,8 @@ openshim_opt:BriefingPages:label~Briefing Pages~~~~~~
 openshim_opt:BriefingPages:desc~Extra briefing pages with arrows for missions that ship them. Applies at the next briefing screen.~~~~~~
 openshim_opt:Database:label~Database~~~~~~
 openshim_opt:Database:desc~DATABASE button on Single Player: unit entries and campaign briefings. Applies next time Single Player is built.~~~~~~
+openshim_opt:SaveList:label~Save List~~~~~~
+openshim_opt:SaveList:desc~Load Game lists every save and can delete them; Save Game has 100 slots. Applies next time either screen opens.~~~~~~
 openshim_opt:MapFilterExtras:label~Map Filters+~Filtres cartes+~Kartenfilter+~Filtros mapa+~Filtri Mappe+~Фильтры карт+~Filtros de Mapa+
 openshim_opt:MapFilterExtras:desc~Create Game map list: Favorites, 5+ Players, Stock (BZ98/TRO), MPI, and CR Co-op filters, plus a search box. Restart required.~Liste des cartes de Crйer une partie : filtres 5+ joueurs et Cartes d'origine, plus une zone de recherche. Redйmarrage requis.~Kartenliste "Spiel erstellen": Filter fьr 5+ Spieler und Standardkarten sowie ein Suchfeld. Neustart erforderlich.~Lista de mapas de Crear partida: filtros de 5+ jugadores y Mapas originales, mбs un cuadro de bъsqueda. Requiere reiniciar.~Elenco mappe di Crea Partita: filtri 5+ Giocatori e Mappe Originali, piщ una casella di ricerca. Richiede riavvio.~Список карт «Создать игру»: фильтры «5+ игроков» и «Штатные карты» и поле поиска. Нужен перезапуск.~Lista de mapas de Criar Jogo: filtros de 5+ Jogadores e Mapas Originais, mais uma caixa de busca. Requer reinнcio.
 openshim_opt:MapListModeColors:label~Map Mode Colors~~~~~~
@@ -1219,6 +1221,9 @@ openshim_ui:rts_range_label_artillery~ARTILLERY RANGE~~~~~~
 openshim_ui:rts_range_label_weapon~WEAPON RANGE~~~~~~
 openshim_ui:rts_range_label_radar~RADAR RANGE~~~~~~
 openshim_ui:rts_range_label_mine~MINE TRIGGER~~~~~~
+openshim_ui:save_list_failed~FAILED~~~~~~
+openshim_ui:save_list_confirm~CONFIRM?~~~~~~
+openshim_ui:save_list_delete~DELETE~~~~~~
 openshim_ui:skirmish_note_nocr~Needs Campaign Reimagined: plan used.~~~~~~
 openshim_ui:skirmish_note_oldcr~Update Campaign Reimagined: plan used.~~~~~~
 openshim_ui:skirmish_note_strategy~Experimental: AI plays by your rules.~~~~~~

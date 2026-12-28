@@ -240,6 +240,7 @@ openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_poli
 openshim_add_test(skirmish_thumb_policy_tests STD 17 SOURCES skirmish_thumb_policy_tests.cpp)
 openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
 openshim_add_test(save_label_policy_tests STD 17 SOURCES save_label_policy_tests.cpp)
+openshim_add_test(save_list_policy_tests STD 17 SOURCES save_list_policy_tests.cpp)
 openshim_add_test(database_policy_tests STD 17 SOURCES database_policy_tests.cpp)
 openshim_add_test(campaign_reset_policy_tests STD 14 SOURCES campaign_reset_policy_tests.cpp)
 openshim_add_test(lan_discovery_tests STD 17 SOURCES lan_discovery_tests.cpp)

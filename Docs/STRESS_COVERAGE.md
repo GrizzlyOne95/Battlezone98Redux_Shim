@@ -104,6 +104,7 @@ Key = first cell of the row up to its first ` (`.
 | MP match modifiers | smoke:mp_host |
 | Native skirmish on stock strategy maps | smoke:ia |
 | Stock campaign reset | assert:ui-click |
+| Longer Load and Save lists | none:the plan opens neither the Load nor the Save screen |
 | Database screen | assert:ui-click |
 | Skirmish screen | assert:ui-click |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
