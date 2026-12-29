@@ -376,50 +376,58 @@ namespace BZROpenShim
         kInjectedLoadButtonFirstY + kInjectedLoadButtonRowStep, &QuickSaveButtonOnClickLoad,
         nullptr, nullptr, nullptr };
 
-    static void LoadInjectedSlot(const InjectedLoadSlot& slot)
+    // Queues savePath in the stock save-load state and mounts its campaign, as
+    // the stock slot handler does for game1..game10. False when nothing was
+    // queued.
+    bool Hooks::LoadSaveFileFromLoadScreen(void* screen, const char* savePath, const char* logName)
     {
         if (!g_BzrFn_SetShellState)
-            return;
+            return false;
 
+        __try
+        {
+            PrepareLoadScreenForSelection(screen);
+            if (!QueueAutoSaveLoadPath(savePath))
+            {
+                Log(L"[AUTOSAVE] Failed to queue %hs load path=%hs\n", logName, savePath);
+                return false;
+            }
+
+            auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
+            Log(L"[AUTOSAVE] %hs queued for stock save-load state path=%hs\n",
+                logName, queuedPath);
+            g_BzrFn_SetShellState(kLoadSaveState);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log(L"[AUTOSAVE] Direct %hs load raised an exception\n", logName);
+            return false;
+        }
+
+        if (!SaveCampaignMountBound())
+        {
+            Log(L"[AUTOSAVE] %hs load: campaign mount rows did not bind; Workshop campaign saves may miss their files\n",
+                logName);
+            return true;
+        }
+        auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
+        auto* queuedName = reinterpret_cast<char*>(QueuedLoadNameBufferAddr());
+        if (!MountQueuedSaveCampaign(queuedPath, queuedName))
+            Log(L"[AUTOSAVE] %hs load: campaign mount raised an exception\n", logName);
+        else
+            Log(L"[AUTOSAVE] %hs load: mounted campaign for mission %hs\n", logName, queuedName);
+        return true;
+    }
+
+    static void LoadInjectedSlot(const InjectedLoadSlot& slot)
+    {
         char savePath[MAX_PATH] = {};
         if (!TryGetSlotFilePathUtf8(slot, savePath))
         {
             Log(L"[AUTOSAVE] %hs button clicked but no save file exists\n", slot.logName);
             return;
         }
-
-        __try
-        {
-            PrepareLoadScreenForSelection(slot.screen);
-            if (!QueueAutoSaveLoadPath(savePath))
-            {
-                Log(L"[AUTOSAVE] Failed to queue %hs load path=%hs\n", slot.logName, savePath);
-                return;
-            }
-
-            auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
-            Log(L"[AUTOSAVE] %hs queued for stock save-load state path=%hs\n",
-                slot.logName, queuedPath);
-            g_BzrFn_SetShellState(kLoadSaveState);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            Log(L"[AUTOSAVE] Direct %hs load raised an exception\n", slot.logName);
-            return;
-        }
-
-        if (!SaveCampaignMountBound())
-        {
-            Log(L"[AUTOSAVE] %hs load: campaign mount rows did not bind; Workshop campaign saves may miss their files\n",
-                slot.logName);
-            return;
-        }
-        auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
-        auto* queuedName = reinterpret_cast<char*>(QueuedLoadNameBufferAddr());
-        if (!MountQueuedSaveCampaign(queuedPath, queuedName))
-            Log(L"[AUTOSAVE] %hs load: campaign mount raised an exception\n", slot.logName);
-        else
-            Log(L"[AUTOSAVE] %hs load: mounted campaign for mission %hs\n", slot.logName, queuedName);
+        LoadSaveFileFromLoadScreen(slot.screen, savePath, slot.logName);
     }
 
     void __cdecl AutoSaveButtonOnClickLoad()
@@ -455,7 +463,12 @@ namespace BZROpenShim
     static void InjectedLoadButtonCreate(InjectedLoadSlot& slot, void* parent, void* screen)
     {
         if (!SlotFileExists(slot))
+        {
+            // Nothing is built on this screen: forget a button of an earlier one.
+            slot.button = nullptr;
+            slot.screen = nullptr;
             return;
+        }
 
         const std::string label = GetSlotButtonLabel(slot);
         // Pointer equality alone cannot prove the cached button survived a
@@ -505,6 +518,37 @@ namespace BZROpenShim
         // crashes (call through NULL / EIP=0). See AutoSaveButtonOnHoverNoop.
         if (g_BzrFn_SetOnHover) g_BzrFn_SetOnHover(slot.button, reinterpret_cast<void*>(AutoSaveButtonOnHoverNoop));
         g_BzrFn_AddChild(parent, slot.button, 0);
+    }
+
+    static InjectedLoadSlot& PinnedLoadSlot(int index)
+    {
+        return index == 0 ? g_AutoSaveLoadSlot : g_QuickSaveLoadSlot;
+    }
+
+    bool Hooks::PinnedLoadRowFile(int index, void* screen, std::wstring& fileName)
+    {
+        const InjectedLoadSlot& slot = PinnedLoadSlot(index);
+        char path[MAX_PATH] = {};
+        if (!slot.button || slot.screen != screen || !TryGetSlotFilePathUtf8(slot, path))
+            return false;
+        fileName = std::filesystem::path(path).filename().wstring();
+        return true;
+    }
+
+    void Hooks::RefreshPinnedLoadRow(int index)
+    {
+        InjectedLoadSlot& slot = PinnedLoadSlot(index);
+        if (!slot.button)
+            return;
+        // auto2.sav can take over the row of a deleted auto.sav.
+        if (SlotFileExists(slot))
+        {
+            TryUpdateInjectedLoadButton(slot, GetSlotButtonLabel(slot).c_str());
+            return;
+        }
+        if (g_BzrFn_SetButtonLabel) g_BzrFn_SetButtonLabel(slot.button, "");
+        if (g_BzrFn_UiSetActive) g_BzrFn_UiSetActive(slot.button, 0);
+        slot.button = nullptr;
     }
 
     static void AutoSaveLoadButtonCreate(void* parent, void* screen)

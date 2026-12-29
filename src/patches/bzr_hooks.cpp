@@ -1137,6 +1137,7 @@ namespace BZROpenShim
             {"InstallDatabaseScreenIfPossible", &InstallDatabaseScreenIfPossible},
             {"InstallCampaignResetIfPossible", &InstallCampaignResetIfPossible},
             {"InstallSkirmishScreenIfPossible", &InstallSkirmishScreenIfPossible},
+            {"InstallSaveListIfPossible", &InstallSaveListIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
             {"InstallMenuMovieThemeIfPossible", &InstallMenuMovieThemeIfPossible},
@@ -1848,6 +1849,7 @@ namespace BZROpenShim
 		InstallCustomizeShipScreenIfPossible();
 		InstallCampaignResetIfPossible();
 		InstallSkirmishScreenIfPossible();
+		InstallSaveListIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallMenuMovieThemeIfPossible();
 		InstallSplinterUndeadFixIfPossible();

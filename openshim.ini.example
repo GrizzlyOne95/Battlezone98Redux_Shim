@@ -1584,6 +1584,16 @@ BriefingPages = 1
 ; Env kill switch: OPENSHIM_DISABLE_DATABASE
 Database = 1
 
+; Save list. The Load Game screen keeps slots 1 to 10 where they were, lists
+; every other .sav in the save folder below them, and gets a DELETE button per
+; save (click it, then click CONFIRM? within five seconds; the files go to the
+; Recycle Bin). The Save Game screen gets slots 11 to 100. Off is the stock ten
+; rows; saves past slot 10 stay on disk but are not listed. Client-local UI.
+; Guide: Docs/SAVE_LIST.md.
+; Accepted: boolean. Default: ON.
+; Env kill switch: OPENSHIM_DISABLE_SAVE_LIST
+SaveList = 1
+
 ; Lobby briefing. A Briefing button in the multiplayer waiting room (host and
 ; client) opens the map's <m>.des / <m>_N.des pages and <m>_N.png pictures.
 ; Client-local UI; cannot affect a network game. Guide: Docs/LOBBY_BRIEFING.md.

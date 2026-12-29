@@ -734,7 +734,8 @@ namespace BZROpenShim
             const char* noticeText)
         {
             const bool isAutoSaveSlot = savePath == g_autoSavePath;
-            if (!g_nativeSaveGame || InterlockedCompareExchange(&g_saveInProgress, 1, 0) != 0)
+            if (!g_nativeSaveGame || Hooks::SaveDeletePending(savePath) ||
+                InterlockedCompareExchange(&g_saveInProgress, 1, 0) != 0)
                 return false;
 
             bool success = false;

@@ -1,0 +1,6 @@
+# Longer Load and Save lists
+
+- **Result:** Pass (install, Save slot 11, Load slot 11, scroll, two-click DELETE debounce/confirm, and kill switch). Active runs logged `[SAVELIST] installed: Load list and Save slots`. Save Game (`type 17`) scrolled to `11-20 / 100` (visually confirmed via `OPENSHIM_FRAME_CAPTURE`), saved `Slot11Test` to slot 11 (`[SAVELIST] save to slot 11`, `Save\game11.sav` written, 32,467 bytes). Load Game (`type 18`) listed 16 rows (`[SAVELIST] load screen: 16 rows`), scrolled down, and loaded `game11.sav` (`[SAVELIST] load game11.sav`, `GameObject::PostLoadAll` completed). Two-click DELETE on `game11.sav` ignored a rapid double-click (<0.4 s) and deleted the file on the confirmed click (~1.3 s, `[SAVELIST] deleted game11.sav`). Kill switch run (`OPENSHIM_DISABLE_SAVE_LIST=1`) logged `[SAVELIST] disabled by OPENSHIM_DISABLE_SAVE_LIST`.
+- **Setup:** GOG 2.2.301, single player, DX11, windowed background (`[NOACTIVATE]`), DLL SHA-256 `6DA0AC154809` + branch `scripts/patches.json`. All modified game files and `Save\*` restored by hash.
+- **Not covered:** Overwrite prompt on an existing slot, deleting AutoSave/QuickSave, locked-file `FAILED` state, `[Features] SaveList = 0` ini toggle, exclusive fullscreen Recycle Bin behavior, Steam/Proton.
+- **PR, test mission:** #1961, `lcbench.bzn`

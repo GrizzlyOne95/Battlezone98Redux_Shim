@@ -65,6 +65,7 @@ static const char* const kShimCategoryControls[] = {
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity", "Mesh-Accurate Hits",
     "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Game Speed", "Satellite Fog", "Attack Neutrals",
+    "Save List",
     kShimRowEconomy, kShimRowAiBehavior };
 static const char* const kShimCategoryCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Auto Resupply", "Area Select", "Hold", "Quick Commands", "Queue Orders",
