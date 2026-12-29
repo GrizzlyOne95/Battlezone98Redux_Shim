@@ -29,6 +29,12 @@
 //      fires the mission's DeletePlayer event, but the four kick paths (host
 //      kick, host auto-kick, and the two messages they send) delete the
 //      NetPlayer without it. Those delete calls fire the event first.
+//  11. Fixed-size save strings (BznInString / BznOutString): stock ASCII load
+//      uses unbounded sscanf into fixed stack buffers (overwriting the /GS
+//      cookie on a 32-byte object name), binary load leaves full fields
+//      unterminated, and save writes all N bytes with no NUL room. Fixed-size
+//      callers are redirected through UTF-8-safe bounded wrappers; dynamic
+//      length-prefixed callers (AiPath, LuaMission) stay stock.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -40,9 +46,12 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -102,6 +111,12 @@ namespace BZROpenShim
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
             uint32_t(__cdecl* g_PackValue)(char** cursor, char* end, void* L, int index) = nullptr;
+            uint32_t(__cdecl* g_BznInString)(void* file, char* dst, uint32_t size) = nullptr;
+            uint32_t(__cdecl* g_BznOutString)(void* file, const char* src, uint32_t size, const char* key) = nullptr;
+            const uint8_t* g_BznBinaryFlag = nullptr;
+            char* const* g_BznAsciiCursor = nullptr;
+            char* const* g_BznAsciiEnd = nullptr;
+            volatile long g_SaveStringLogs[2] = {}; // 0: load truncated, 1: save truncated
 
             const uint8_t* ArgClass(void* L, int index)
             {
@@ -150,18 +165,22 @@ namespace BZROpenShim
 
             void CutText(std::size_t index, void* L)
             {
-                const std::size_t limit = MaxTextLength(kGuards[index].extra);
-                if (limit == 0 || g_Type(L, 1) != kLuaString)
+                const Extra extra = kGuards[index].extra;
+                const std::size_t limit = MaxTextLength(extra);
+                const int arg = TextArgIndex(extra);
+                if (limit == 0 || g_Type(L, arg) != kLuaString)
                     return;
-                const char* text = g_ToLString(L, 1, nullptr);
-                if (std::strlen(text) <= limit)
+                const char* text = g_ToLString(L, arg, nullptr);
+                const std::size_t length = std::strlen(text);
+                if (length <= limit)
                     return;
+                const std::size_t fit = Utf8FitLength(text, length, limit);
                 if (InterlockedIncrement(&g_RejectLogs[index]) <= kRejectLogsPerFunction)
-                    LogShimA(LogLevel::Warn, kComponent, "%s: \"%.60s\" is over %u characters; cut%s", kGuards[index].name,
-                             text, static_cast<unsigned>(limit),
-                             kGuards[index].extra == Extra::CutSound ? ", so no sound will be found" : "");
-                g_PushLString(L, text, limit);
-                g_Replace(L, 1);
+                    LogShimA(LogLevel::Warn, kComponent, "%s: \"%.60s\" is over %u bytes; cut to %u%s",
+                             kGuards[index].name, text, static_cast<unsigned>(limit), static_cast<unsigned>(fit),
+                             extra == Extra::CutSound ? ", so no sound will be found" : "");
+                g_PushLString(L, text, fit);
+                g_Replace(L, arg);
             }
 
             // The flags of the object being deleted, if argument 1 is that object and
@@ -651,6 +670,160 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            // Fixed-size BZN string load wrapper. Stock ASCII mode uses unbounded
+            // sscanf into dst (overwriting adjacent stack /GS cookies on full
+            // fields); stock binary mode copies `size` raw bytes with no NUL
+            // room. Dynamic length-prefixed callers (AiPath, LuaMission) stay
+            // on stock BznInString directly.
+            uint32_t __cdecl SafeInStringFixed(void* file, char* dst, uint32_t size)
+            {
+                if (!dst || size == 0)
+                    return g_BznInString(file, dst, size);
+                if (*g_BznBinaryFlag == 0)
+                {
+                    const char* const cursor = *g_BznAsciiCursor;
+                    const char* const end = *g_BznAsciiEnd;
+                    std::size_t lineLen = 0;
+                    if (cursor && end && cursor <= end)
+                    {
+                        const char* p = cursor;
+                        while (p < end && (*p == '\n' || *p == ' ' || *p == '\t'))
+                            ++p;
+                        while (p < end && *p != '\r' && *p != '\n' && *p != '\0')
+                            ++p;
+                        lineLen = static_cast<std::size_t>(p - cursor);
+                    }
+                    const std::size_t tmpSize = (std::max<std::size_t>)(lineLen, size) + 1;
+                    std::unique_ptr<char[]> tmp(new (std::nothrow) char[tmpSize]);
+                    if (!tmp)
+                        return g_BznInString(file, dst, size);
+                    tmp[0] = '\0';
+                    const uint32_t ok = g_BznInString(file, tmp.get(), size);
+                    if ((ok & 0xFFu) != 0)
+                    {
+                        const std::size_t len = ::strnlen(tmp.get(), tmpSize - 1);
+                        const std::size_t fit = Utf8FitLength(tmp.get(), len, size - 1);
+                        if (fit > 0)
+                            std::memcpy(dst, tmp.get(), fit);
+                        dst[fit] = '\0';
+                        if (len >= size && InterlockedIncrement(&g_SaveStringLogs[0]) <= kRejectLogsPerFunction)
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "save load: ASCII string (%u bytes) cut to %u bytes for %u-byte field",
+                                     static_cast<unsigned>(len), static_cast<unsigned>(fit),
+                                     static_cast<unsigned>(size));
+                    }
+                    return ok;
+                }
+                const uint32_t ok = g_BznInString(file, dst, size);
+                if ((ok & 0xFFu) != 0)
+                {
+                    const std::size_t len = ::strnlen(dst, size);
+                    if (len == size)
+                    {
+                        const std::size_t fit = Utf8FitLength(dst, size, size - 1);
+                        dst[fit] = '\0';
+                        if (InterlockedIncrement(&g_SaveStringLogs[0]) <= kRejectLogsPerFunction)
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "save load: unterminated binary string cut to %u bytes for %u-byte field",
+                                     static_cast<unsigned>(fit), static_cast<unsigned>(size));
+                    }
+                }
+                return ok;
+            }
+
+            // Fixed-size BZN string save wrapper. Guarantees at most size - 1
+            // bytes (without splitting a UTF-8 sequence) followed by NUL padding,
+            // so both ASCII and binary saves leave room for the terminator.
+            uint32_t __cdecl SafeOutStringFixed(void* file, const char* src, uint32_t size, const char* key)
+            {
+                if (!src || size == 0)
+                    return g_BznOutString(file, src, size, key);
+                const std::size_t len = ::strnlen(src, size);
+                if (len < size)
+                    return g_BznOutString(file, src, size, key);
+                const std::size_t fit = Utf8FitLength(src, size, size - 1);
+                std::unique_ptr<char[]> buf(new (std::nothrow) char[size]);
+                if (!buf)
+                    return g_BznOutString(file, src, size, key);
+                std::memset(buf.get(), 0, size);
+                if (fit > 0)
+                    std::memcpy(buf.get(), src, fit);
+                if (InterlockedIncrement(&g_SaveStringLogs[1]) <= kRejectLogsPerFunction)
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "save write: full %u-byte field \"%s\" cut to %u bytes for NUL terminator",
+                             static_cast<unsigned>(size), key ? key : "", static_cast<unsigned>(fit));
+                return g_BznOutString(file, buf.get(), size, key);
+            }
+
+            void InstallSaveStringGuards()
+            {
+                uint32_t inString = 0, outString = 0, linePrep = 0;
+                uint32_t inSites[13] = {};
+                uint32_t outSites[9] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "BznInString", &inString },
+                    { "BznOutString", &outString },
+                    { "BznAsciiLinePrepare", &linePrep },
+                    { "BznInStringAiMissionResultCall", &inSites[0] },
+                    { "BznInStringGameObjectLabelCall", &inSites[1] },
+                    { "BznInStringGameObjectNameCall", &inSites[2] },
+                    { "BznInStringObjectiveNameCall", &inSites[3] },
+                    { "BznInStringMissionFile1Call", &inSites[4] },
+                    { "BznInStringTerrainNameCall", &inSites[5] },
+                    { "BznInStringPlayerSide1Call", &inSites[6] },
+                    { "BznInStringMissionFile2Call", &inSites[7] },
+                    { "BznInStringMissionFile3Call", &inSites[8] },
+                    { "BznInStringPlayerSide2Call", &inSites[9] },
+                    { "BznInStringAipName1Call", &inSites[10] },
+                    { "BznInStringAipName2Call", &inSites[11] },
+                    { "BznInStringMissionClassNameCall", &inSites[12] },
+                    { "BznOutStringAiMissionResultCall", &outSites[0] },
+                    { "BznOutStringGameObjectLabelCall", &outSites[1] },
+                    { "BznOutStringGameObjectNameCall", &outSites[2] },
+                    { "BznOutStringObjectiveNameCall", &outSites[3] },
+                    { "BznOutStringMissionFileCall", &outSites[4] },
+                    { "BznOutStringTerrainNameCall", &outSites[5] },
+                    { "BznOutStringPlayerSideCall", &outSites[6] },
+                    { "BznOutStringAipNameCall", &outSites[7] },
+                    { "BznOutStringMissionClassNameCall", &outSites[8] },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards save strings", rows) ||
+                    !AllCall(inSites, sizeof(inSites) / sizeof(inSites[0]), inString) ||
+                    !AllCall(outSites, sizeof(outSites) / sizeof(outSites[0]), outString))
+                    return;
+
+                uint8_t opBinary[3] = {}, opCursor = 0, opEnd[2] = {};
+                uint32_t binaryFlagAddr = 0, asciiCursorAddr = 0, asciiEndAddr = 0;
+                if (!HookEngine::ReadMemory(inString + 6, opBinary, sizeof(opBinary)) ||
+                    opBinary[0] != 0x0F || opBinary[1] != 0xB6 || opBinary[2] != 0x05 ||
+                    !HookEngine::ReadMemory(linePrep + 3, &opCursor, sizeof(opCursor)) || opCursor != 0xA1 ||
+                    !HookEngine::ReadMemory(linePrep + 28, opEnd, sizeof(opEnd)) ||
+                    opEnd[0] != 0x3B || opEnd[1] != 0x15 ||
+                    !HookEngine::ReadMemory(inString + 9, &binaryFlagAddr, sizeof(binaryFlagAddr)) ||
+                    !HookEngine::ReadMemory(linePrep + 4, &asciiCursorAddr, sizeof(asciiCursorAddr)) ||
+                    !HookEngine::ReadMemory(linePrep + 30, &asciiEndAddr, sizeof(asciiEndAddr)) ||
+                    !binaryFlagAddr || !asciiCursorAddr || !asciiEndAddr)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "save string globals could not be read; guard not installed");
+                    return;
+                }
+
+                Assign(g_BznInString, inString);
+                Assign(g_BznOutString, outString);
+                g_BznBinaryFlag = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(binaryFlagAddr));
+                g_BznAsciiCursor = reinterpret_cast<char* const*>(static_cast<uintptr_t>(asciiCursorAddr));
+                g_BznAsciiEnd = reinterpret_cast<char* const*>(static_cast<uintptr_t>(asciiEndAddr));
+
+                bool ok = true;
+                for (const uint32_t site : inSites)
+                    ok = Redirect(site, &SafeInStringFixed) && ok;
+                for (const uint32_t site : outSites)
+                    ok = Redirect(site, &SafeOutStringFixed) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent,
+                         "fixed-size save string guards %s (13 load, 9 save sites)",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallTimerOwnership()
             {
                 uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
@@ -693,6 +866,7 @@ namespace BZROpenShim
             InstallDeleteObjectInfo();
             InstallKickDeletePlayer();
             InstallTimerOwnership();
+            InstallSaveStringGuards();
         }
     }
 }

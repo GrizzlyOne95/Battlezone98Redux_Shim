@@ -54,6 +54,8 @@ namespace BZROpenShim
             PadName,    // argument 1 is read as exactly 8 bytes
             CutSound,   // argument 1 is copied into a 16-byte field with no limit
             CutMessage, // argument 1 is printed into 1024 bytes, unterminated when full
+            CutName,    // argument 2 is saved in a 32-byte field with no NUL room
+            CutLabel,   // argument 2 is saved in a 40-byte field via unbounded strcpy
             TimerStart, // the script now owns the cockpit timer
             TimerCountdown, // owns it too, unless the countdown is 0 seconds (argument 1)
             TimerHide,  // the script gave it up
@@ -131,7 +133,9 @@ namespace BZROpenShim
             { "IsInsideArea", { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "GetWindingNumber", { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "CameraPathPath", { { Check::String, 1, 0 }, { Check::String, 4, 0 } }, Extra::None },
-            { "SetName", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetName", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::CutName },
+            { "SetObjectiveName", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutName },
+            { "SetLabel", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutLabel },
             { "Send", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Unlike CameraPathDir and CameraPathPath, stock follows a missing path.
             { "CameraPath", { { Check::PathExists, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
@@ -169,10 +173,56 @@ namespace BZROpenShim
         };
 #undef OPENSHIM_LUA_TEAM
 #undef OPENSHIM_LUA_NO_CHECK
-        // Longest first argument, or 0 for no limit.
+        // Longest string argument in bytes, or 0 for no limit.
         constexpr std::size_t MaxTextLength(Extra extra)
         {
-            return extra == Extra::CutSound ? 15 : extra == Extra::CutMessage ? 1023 : 0;
+            return extra == Extra::CutSound   ? 15
+                 : extra == Extra::CutName    ? 31
+                 : extra == Extra::CutLabel   ? 39
+                 : extra == Extra::CutMessage ? 1023
+                                              : 0;
+        }
+
+        // 1-based Lua argument index for the text trimmed by MaxTextLength.
+        constexpr int TextArgIndex(Extra extra)
+        {
+            return (extra == Extra::CutName || extra == Extra::CutLabel) ? 2 : 1;
+        }
+
+        // Largest byte prefix <= maxBytes of text[0..length) that does not split
+        // a multi-byte UTF-8 sequence. Invalid/non-UTF-8 bytes keep maxBytes so
+        // legacy single-byte strings are not emptied.
+        inline std::size_t Utf8FitLength(const char* text, std::size_t length, std::size_t maxBytes)
+        {
+            if (!text || length == 0 || maxBytes == 0)
+                return 0;
+            if (length <= maxBytes)
+                return length;
+            std::size_t cut = maxBytes;
+            std::size_t back = 0;
+            while (cut > 0 && back < 3 && (static_cast<uint8_t>(text[cut - 1]) & 0xC0u) == 0x80u)
+            {
+                --cut;
+                ++back;
+            }
+            if (cut == 0)
+                return maxBytes;
+            const uint8_t lead = static_cast<uint8_t>(text[cut - 1]);
+            std::size_t seqLen = 1;
+            if ((lead & 0x80u) == 0x00u)
+                seqLen = 1;
+            else if ((lead & 0xE0u) == 0xC0u)
+                seqLen = 2;
+            else if ((lead & 0xF0u) == 0xE0u)
+                seqLen = 3;
+            else if ((lead & 0xF8u) == 0xF0u)
+                seqLen = 4;
+            else
+                return maxBytes;
+            const std::size_t start = cut - 1;
+            if (start + seqLen <= maxBytes)
+                return maxBytes;
+            return start;
         }
 
         constexpr std::size_t kGuardCount = sizeof(kGuards) / sizeof(kGuards[0]);
