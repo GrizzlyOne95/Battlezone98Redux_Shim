@@ -24,6 +24,7 @@
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "intro_cockpit.h"
+#include "legacy_hud_radar_retry.h"
 #include "ogre_runtime.h"
 #include "patcher.h"
 #include "shell_screens.h"
@@ -36,6 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 namespace BZROpenShim
@@ -96,8 +98,8 @@ namespace BZROpenShim
 
             std::atomic<int> g_bound{0};      // 0 untried, 1 ok, -1 failed
             bool g_slotInstalled = false;
-            bool g_radarInstalled = false;
-            bool g_slotFailed = false, g_radarFailed = false;
+            bool g_slotFailed = false;
+            LegacyHudRadarBinder g_radarBinder;
             std::atomic<bool> g_statusFaultLogged{false}, g_radarFaultLogged{false};
             bool g_artReady = false;
             bool g_artBuiltOnce = false;
@@ -325,9 +327,6 @@ namespace BZROpenShim
                     {"HudColorYellow", &a.yellow}, {"HudColorGrey", &a.grey},
                     {"HudViewportWidth", &a.viewW}, {"HudViewportHeight", &a.viewH},
                     {"UiLocalize", &a.localize},
-                    {"LegacyHudRadarBackdropCall", &a.radarCall}, {"LegacyHudRadarBackdrop", &a.radarBackdrop},
-                    {"RadarProjRadius", &a.radarRadius}, {"RadarProjCentreX", &a.radarCx},
-                    {"RadarProjCentreY", &a.radarCy},
                     {"LegacyHudTargetUnderlayCall", &a.targetUnderlayCall}, {"LegacyHudTargetViewRect", &a.targetRect},
                     {"LegacyHudTargetCam", &a.targetCam}, {"CommandMenuAltLayoutFlag", &a.altLayout},
                     {"LegacyHudMenuFrameCall", &a.menuFrameCall}, {"LegacyHudMenuHighlightCall", &a.menuHighlightCall},
@@ -903,12 +902,67 @@ namespace BZROpenShim
                 g_slotFailed = !g_slotInstalled;
                 Log(L"[LEGACYHUD] status display %hs\n", g_slotInstalled ? "replaced" : "left stock");
             }
-            if (!g_radarInstalled && !g_radarFailed)
+            static std::atomic<bool> g_radarBindDone{false};
+            if (!g_radarBindDone.load(std::memory_order_acquire))
             {
-                g_radarInstalled = RedirectCallTarget(a.radarCall, a.radarBackdrop,
-                                                      reinterpret_cast<uintptr_t>(RadarBackdropHook));
-                g_radarFailed = !g_radarInstalled;
-                Log(L"[LEGACYHUD] radar backdrop %hs\n", g_radarInstalled ? "replaced" : "left stock");
+                LegacyHudRadarStepResult step = LegacyHudRadarStepResult::NoOp;
+                const char* failedRow = nullptr;
+                {
+                    static std::mutex g_radarBindMutex;
+                    std::lock_guard<std::mutex> lock(g_radarBindMutex);
+                    if (!g_radarBinder.Installed() && !g_radarBinder.PermanentlyFailed())
+                    {
+                        step = g_radarBinder.TryBindAndInstall(
+                            GetTickCount(),
+                            [](const char* name, uint32_t& outAddr) {
+                                switch (HookEngine::ResolveEngineAddress(name, outAddr))
+                                {
+                                case HookEngine::EngineAddressStatus::Bound:
+                                case HookEngine::EngineAddressStatus::BoundData:
+                                    return LegacyHudRadarRowStatus::Bound;
+                                case HookEngine::EngineAddressStatus::Mismatch:
+                                    return LegacyHudRadarRowStatus::Mismatch;
+                                case HookEngine::EngineAddressStatus::Missing:
+                                case HookEngine::EngineAddressStatus::Unreadable:
+                                default:
+                                    return LegacyHudRadarRowStatus::PermanentFailure;
+                                }
+                            },
+                            [](const LegacyHudRadarAddresses& addrs) {
+                                a.radarCall = addrs.radarCall;
+                                a.radarBackdrop = addrs.radarBackdrop;
+                                a.radarRadius = addrs.radarRadius;
+                                a.radarCx = addrs.radarCx;
+                                a.radarCy = addrs.radarCy;
+                                if (RedirectCallTarget(a.radarCall, a.radarBackdrop,
+                                                       reinterpret_cast<uintptr_t>(RadarBackdropHook)))
+                                    return true;
+                                a.radarCall = a.radarBackdrop = a.radarRadius = a.radarCx = a.radarCy = 0;
+                                return false;
+                            },
+                            &failedRow);
+                        if (g_radarBinder.Installed() || g_radarBinder.PermanentlyFailed())
+                            g_radarBindDone.store(true, std::memory_order_release);
+                    }
+                }
+                switch (step)
+                {
+                case LegacyHudRadarStepResult::Installed:
+                    Log(L"[LEGACYHUD] radar backdrop replaced\n");
+                    break;
+                case LegacyHudRadarStepResult::DeferredFirstTime:
+                    Log(L"[LEGACYHUD] radar backdrop deferred (%hs not stock); will retry\n",
+                        failedRow ? failedRow : "unknown");
+                    break;
+                case LegacyHudRadarStepResult::PermanentFailure:
+                    Log(L"[LEGACYHUD] radar backdrop left stock (%hs unavailable)\n",
+                        failedRow ? failedRow : "unknown");
+                    break;
+                case LegacyHudRadarStepResult::NoOp:
+                case LegacyHudRadarStepResult::DeferredAgain:
+                default:
+                    break;
+                }
             }
         }
     }
