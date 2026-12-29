@@ -11,6 +11,7 @@
 #include "skirmish_policy.h"
 
 #include <Windows.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -183,6 +184,8 @@ namespace BZROpenShim
             uintptr_t g_AiTeamTable = 0;
             uintptr_t g_TeamPointers = 0;       // Team* [16]; 0 = no scrap scouting
             SkirmishPolicy::ScrapScout g_Scout, g_Scout2;
+            SkirmishPolicy::BonusTimer g_Bonus, g_Bonus2;
+            FnSetPilot g_AddPilot = nullptr;    // ScriptUtils AddPilot(team, n)
             // Producer deploy state (rts_build_queue.cpp kDeployStateOffset): 2 deployed.
             constexpr size_t kObjDeployState = 0x228;
 
@@ -229,6 +232,9 @@ namespace BZROpenShim
             constexpr size_t kClassPilotCost = 0x50;      // int; 0 = the craft carries no pilot
             constexpr size_t kObjCurPilot = 0xEC;         // craft -> the pilot class that ejects from it
             int g_PlayerProducersNow = 0;
+            int g_AiProducersNow = 0;
+            int g_Ai2ProducersNow = 0;
+            uintptr_t g_GameDifficulty = 0;     // uint8, 0..4
             ULONGLONG g_RespawnDueMs = 0;
             unsigned g_Respawns = 0;
             unsigned g_RespawnFailures = 0;   // 3 in a row: give up, stock loss
@@ -715,6 +721,14 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             }
 
+            bool SafeAddPilot(int team, int count)
+            {
+                if (!g_AddPilot)
+                    return false;
+                __try { g_AddPilot(team, count); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
             // BeginBuild refuses a unit whose pilot cost exceeds the team's
             // pilots (RE note 0b Q4); the stock networked Init gives pilots too.
             bool SafePilotsBoth();
@@ -1118,6 +1132,8 @@ namespace BZROpenShim
                     g_Ai2Active = ai2HasProducer;
                     g_Ai2DeployHandled = true;
                     g_ObjectiveDone = true;
+                    g_Bonus.StartLoaded();
+                    g_Bonus2.StartLoaded();
                     g_Phase = Phase::Spawned;
                     LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
                              g_Config.aiTeam, aiHasProducer ? "present" : "none", gameTime);
@@ -1360,6 +1376,34 @@ namespace BZROpenShim
                 {
                     return false;
                 }
+            }
+
+            // -1 (the game's setting) becomes the player's difficulty.
+            int ResolvedDifficulty(int difficulty)
+            {
+                if (difficulty >= 0 || !g_GameDifficulty)
+                    return difficulty;
+                __try { return *reinterpret_cast<const volatile uint8_t*>(g_GameDifficulty); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return difficulty; }
+            }
+
+            // The plan AI's bonus when CR's aiCore is not there to pay it.
+            void PayBonus(int team, int difficulty, bool usesPlan, bool secondAi, SkirmishPolicy::BonusTimer& timer)
+            {
+                // Strategy Simulator promises no free scrap, to any side.
+                if (!usesPlan || PlayerRules() || !g_TeamPointers || !g_GetGameTime ||
+                    SkirmishPolicy::AiCoreRunsTeam(Hooks::AreSkirmishScriptsServed(),
+                                                   g_Config.aiMode == Config::AiMode::Aip, secondAi, g_Config.ai2))
+                    return;
+                const SkirmishPolicy::Bonus bonus = SkirmishPolicy::BonusFor(ResolvedDifficulty(difficulty));
+                if (bonus.scrap <= 0 || !timer.Tick(SafeGameTime(), bonus.interval))
+                    return;
+                int scrap = 0, cap = 0;
+                if (!ReadTeamScrap(team, scrap, cap))
+                    return;
+                const bool ok = SafeSetScrap(team, (std::max)(scrap, (std::min)(scrap + bonus.scrap, cap))) && SafeAddPilot(team, bonus.pilots);
+                LogShimA(LogLevel::Info, kComponent, "team %d bonus: %d scrap (had %d of %d), %d pilots (%s)", team, bonus.scrap,
+                         scrap, cap, bonus.pilots, ok ? "ok" : "faulted");
             }
 
             bool ReadSeenMask(void* object, uint32_t& mask)
@@ -1729,6 +1773,8 @@ namespace BZROpenShim
                 g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
                 g_PlayerProducersNow = playerProducers;
+                g_AiProducersNow = aiProducers;
+                g_Ai2ProducersNow = ai2Producers;
                 const ULONGLONG sinceSpawn = now - g_SpawnMs;
                 // Every enemy side (the first AI, a second enemy or a
                 // free-for-all AI) must have no producer left to win; an
@@ -1922,8 +1968,12 @@ namespace BZROpenShim
                     g_PeakPlayer = g_PeakAi = g_PeakAi2 = 0;
                     g_Ai2Active = g_Ai2DeployHandled = g_SeenAi2Producer = false;
                     g_PlayerProducersNow = 0;
+                    g_AiProducersNow = 0;
+                    g_Ai2ProducersNow = 0;
                     g_Scout.Clear();
                     g_Scout2.Clear();
+                    g_Bonus.Clear();
+                    g_Bonus2.Clear();
                     g_RespawnDueMs = 0;
                     g_Respawns = 0;
                     g_RespawnFailures = 0;
@@ -2025,6 +2075,11 @@ namespace BZROpenShim
                             ScoutScrap(g_Config.aiTeam, g_Scout);
                         if (g_Ai2Active && (!PlayerRules() || UsePlan2()))
                             ScoutScrap(g_Config.ai2Team, g_Scout2);
+                        // A beaten side (no Recycler or Factory left) gets nothing.
+                        if (g_AiDeployHandled && g_AiProducersNow > 0)
+                            PayBonus(g_Config.aiTeam, g_Config.aiDifficulty, UsePlan(), false, g_Bonus);
+                        if (g_Ai2Active && g_Ai2DeployHandled && g_Ai2ProducersNow > 0)
+                            PayBonus(g_Config.ai2Team, g_Config.ai2Difficulty, UsePlan2(), true, g_Bonus2);
                     }
                     break;
                 default:
@@ -2106,6 +2161,16 @@ namespace BZROpenShim
                     g_TeamPointers = teamPointers;
                 else
                     LogShimA(LogLevel::Warn, kComponent, "TeamPointerTable not bound: AI scavengers find only scrap they have seen");
+                uint32_t addPilot = 0;
+                const HookEngine::EngineRow pilotRows[] = { { "ScriptAddPilot", &addPilot } };
+                if (HookEngine::BindEngineRows("SkirmishBonus", pilotRows))
+                    g_AddPilot = reinterpret_cast<FnSetPilot>(addPilot);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "ScriptAddPilot not bound: the AI bonus pays scrap only");
+                uint32_t gameDifficulty = 0;
+                const HookEngine::EngineRow difficultyRows[] = { { "PlayOptionDifficulty", &gameDifficulty } };
+                if (HookEngine::BindEngineRows("SkirmishDifficulty", difficultyRows))
+                    g_GameDifficulty = gameDifficulty;
                 const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
                 if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
                     g_AddObjective = reinterpret_cast<FnAddObjective>(addObjective);

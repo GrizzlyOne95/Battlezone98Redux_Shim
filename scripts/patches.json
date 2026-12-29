@@ -10712,6 +10712,12 @@
       "identity": "MultSTMission vtable 0x00883AE0 slot 1 entry (read-only data), holding SkirmishMissionLoad 0x004F6870. skirmish.cpp redirects this one entry, only with [Skirmish] Enabled = 1, to set the AI team control byte after the mission constructor and before AI init. Other vtables holding 0x004F6870 are untouched. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
     },
     {
+      "name": "PlayOptionDifficulty",
+      "address": "0x025CFA1C",
+      "kind": "data",
+      "identity": "The player's game difficulty, one byte: 0 Very Easy .. 4 Very Hard. Same address EXU reads and writes for GetDifficulty / SetDifficulty (its row PlayOption::difficulty). skirmish.cpp only reads it, for a skirmish AI left on the game's difficulty."
+    },
+    {
       "name": "SkirmishAiTeamTable",
       "address": "0x00920F04",
       "kind": "data",
