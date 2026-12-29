@@ -1015,6 +1015,10 @@ openshim_add_test(auto_group_policy_tests STD 20 SOURCES
     auto_group_policy_tests.cpp
 )
 
+openshim_add_test(ai_order_guards_policy_tests STD 20 SOURCES
+    ai_order_guards_policy_tests.cpp
+)
+
 openshim_add_test(group_strip_policy_tests STD 20 SOURCES
     group_strip_policy_tests.cpp
 )

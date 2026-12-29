@@ -6459,6 +6459,18 @@
       "identity": "AI per-team data, stride 0x1E0, byte 0 is the AI-controlled flag"
     },
     {
+      "name": "TurretAttackTargetTaskCheck",
+      "address": "0x005F8660",
+      "expected": "55 8B EC 83 EC 10 89 4D FC 8B 45 FC 8B 48 14 51 E8 BB 9F E6 FF 83 C4 04 89 45 F8 83 7D F8 00 75 0E",
+      "identity": "TurretAttack target task check, thiscall (UnitTask*), no stack arguments, bool in al. Callers 0x005F8B31 and 0x005F8CE3 (TurretAttack states 4 and 12; TurretAttack vtable 0x008895B0). Finds the turret this one follows (a member of its attack group, chosen in 0x005F81F0) from the handle at +0x14, then reads its AI process (+0xFC, 0x0045BDF0), that process's current task (+0x38, 0x00477D50) and the task's state (+0x08, 0x005F86A2) without a null check. ai_order_guards.cpp answers false when the process or the task is missing. Crash first seen by OpenShim Extended 04a13379. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-28."
+    },
+    {
+      "name": "ArmoryProcessChangesState",
+      "address": "0x00474B80",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 08 89 45 F8 83 7D F8 15 0F 87 E2 02 00 00",
+      "identity": "ArmoryProcess::ChangesState(AiCommand), thiscall ret 4, bool in al; only caller 0x004742A8 in ArmoryProcess::Execute (0x00474260). Commands 10 to 14 request the launch state 6, whose InitState (0x00474300) reads the second point of the order's path at 0x0047458F; only BUILD (0x15) checks nextCmd.where (+0xD4) first. ai_order_guards.cpp clears a pending 10 to 14 without a second path point. Crash first seen by OpenShim Extended 942c18f9. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-28."
+    },
+    {
       "name": "RigProcessChangesState",
       "address": "0x0049DC90",
       "expected": "55 8B EC 83 EC 0C 56 89 4D FC 8B 45 08 89 45 F8 83 7D F8 15 0F 87 B3 01 00 00",
