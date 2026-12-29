@@ -532,11 +532,27 @@ namespace BZROpenShim
 
         if (ReadMarker(destination / markerName) == set.sha256)
         {
-            OpenShimAssetSyncOutcome current = Outcome(OpenShimAssetSyncResult::Current, "");
-            // A file locked during an earlier migration is retried here.
-            if (set.name == kWidgetsSet)
-                current.legacyFilesRemoved = MigrateLegacyWidgets(gameDir, set);
-            return current;
+            // Verify every installed entry still exists with its manifest hash
+            // so out-of-band overwrites or deletions are repaired even when
+            // the marker file stayed intact.
+            bool destinationIntact = true;
+            for (const auto& entry : set.entries)
+            {
+                std::string problem;
+                if (!VerifyFile(destination / ToPath(entry.path), entry, problem))
+                {
+                    destinationIntact = false;
+                    break;
+                }
+            }
+            if (destinationIntact)
+            {
+                OpenShimAssetSyncOutcome current = Outcome(OpenShimAssetSyncResult::Current, "");
+                // A file locked during an earlier migration is retried here.
+                if (set.name == kWidgetsSet)
+                    current.legacyFilesRemoved = MigrateLegacyWidgets(gameDir, set);
+                return current;
+            }
         }
 
         if (ComputeOpenShimAssetSetHash(set.entries) != set.sha256)
