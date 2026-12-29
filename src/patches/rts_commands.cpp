@@ -1709,7 +1709,7 @@ namespace BZROpenShim::Hooks
             return Policy::GunTowerTargetCommand(stock, true, g_FnCraftGetCommand(self, target));
         }
 
-        // ---- satellite drag select (persons and gun towers) -------------------
+        // ---- satellite drag select (persons, gun towers, units past the cap) --
         //
         // Entered in place of the sole `call 0x004A6B00` (ControlPanel::
         // SelectRect) at 0x005888A8, OverView's drag-release path, game
@@ -1749,7 +1749,10 @@ namespace BZROpenShim::Hooks
         {
             const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
             const bool towers = g_GunTowerOrdersActive.load(std::memory_order_acquire);
-            if ((!persons && !towers) || !panel)
+            // [Gameplay] ExtendedUnitCap: units past the tenth of a category
+            // hold no team slot, and stock skips them for that alone.
+            const bool pageUnits = OffenseOverflowExtendsAutoGroup();
+            if ((!persons && !towers && !pageUnits) || !panel)
                 return;
             void* const user = UserObject();
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
@@ -1759,6 +1762,7 @@ namespace BZROpenShim::Hooks
             int selectedCount = ReadSelection(selected);
             int addedPersons = 0;
             int addedTowers = 0;
+            int addedUnits = 0;
             for (size_t i = 0; i < n; ++i)
             {
                 void* const obj = g_ObjectScratch[i];
@@ -1766,7 +1770,7 @@ namespace BZROpenShim::Hooks
                     continue;
                 const bool isPerson = persons && IsPersonObject(obj);
                 const bool isTower = !isPerson && towers && IsGunTowerObject(obj);
-                if (!isPerson && !isTower)
+                if (!isPerson && !isTower && !(pageUnits && IsSlotlessPagedUnit(obj)))
                     continue;
                 if (!SafeCanCommand(obj))
                     continue;
@@ -1802,13 +1806,15 @@ namespace BZROpenShim::Hooks
                         selected[selectedCount++] = handle;
                     if (isPerson)
                         ++addedPersons;
-                    else
+                    else if (isTower)
                         ++addedTowers;
+                    else
+                        ++addedUnits;
                 }
             }
-            if (addedPersons + addedTowers > 0)
-                PersonLog(L"[RTS] satellite drag select: %d person(s), %d gun tower(s) added\n", addedPersons,
-                          addedTowers);
+            if (addedPersons + addedTowers + addedUnits > 0)
+                PersonLog(L"[RTS] satellite drag select: %d person(s), %d gun tower(s), %d unit(s) without a slot added\n",
+                          addedPersons, addedTowers, addedUnits);
         }
 
         void __fastcall OverViewSelectRectHook(void* panel, void* /*edx*/, int left, int top, int right, int bottom)
