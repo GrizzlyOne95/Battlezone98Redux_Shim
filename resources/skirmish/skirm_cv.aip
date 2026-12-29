@@ -54,13 +54,13 @@ int max_perimeter_force = 1;
 int relaxation_cycles = 2;
 float relaxation_coefficient = .5;
 
-// Budgets are weights; the last column caps what an account may hold.
+// The order matters more than the weights: see the generator.
 UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 #DATA
     "Economy", 30, 30;
+    "Base", 30, 20;
     "Defense", 15, 20;
     "Offense", 55, 60;
-    "Base", 30, 20;
 #END_DATA
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
@@ -68,6 +68,21 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     20, "cvscav", NUMBER_TO_HAVE, 2;
     19, "cvmuf", NUMBER_TO_HAVE, 1;
     18, "cvscav", NUMBER_TO_HAVE, 5;
+    17, "cvcnst", NUMBER_TO_HAVE, 1;
+    16, "cbbarr", NUMBER_TO_HAVE, 1;
+    15, "cvtnk", NUMBER_TO_HAVE, 2;
+    7, "cbbarr", NUMBER_TO_HAVE, 2;
+    6, "cbhang", NUMBER_TO_HAVE, 1;
+#END_DATA
+
+ACCOUNT Base[MAX_ACCOUNT_LENGTH];
+#DATA
+    15, "cbspow", NUMBER_TO_HAVE, 1;
+    14, "cbtowe", NUMBER_TO_HAVE, 2;
+    13, "cbsilo", NUMBER_TO_HAVE, 1;
+    12, "cbsupp", NUMBER_TO_HAVE, 1;
+    9, "cbspow", NUMBER_TO_HAVE, 2;
+    8, "cbtowe", NUMBER_TO_HAVE, 4;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
@@ -87,14 +102,6 @@ ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
     10, "cvhraz", RATIO_TO_BUILD, 1;
     10, "cvapc", RATIO_TO_BUILD, 1;
     10, "cvhtnk", RATIO_TO_BUILD, 2;
-#END_DATA
-
-ACCOUNT Base[MAX_ACCOUNT_LENGTH];
-#DATA
-    17, "cvcnst", NUMBER_TO_HAVE, 1;
-    16, "cbbarr", NUMBER_TO_HAVE, 2;
-    15, "cbspow", NUMBER_TO_HAVE, 1;
-    14, "cbtowe", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 FORCE_MATCHING My_Matchings[MAX_FORCE_MATCHING];
