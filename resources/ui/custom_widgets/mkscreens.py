@@ -352,8 +352,9 @@ def database_center():
 
 # Layout contract with src/patches/skirmish_screen.cpp (1440x1080 design space).
 # A settings box on the left (one row per setting: caption well, a < slot, the
-# value well, a > slot), a ship box on the right (a square for the 3D vehicle
-# preview, the ship name between < and > slots), and LAUNCH under both.
+# value well, a > slot), a map box (picture, facts) and a ship box (a square for
+# the 3D vehicle preview, its description, the ship name between < and > slots)
+# on the right, and LAUNCH under both.
 SKIRMISH_LAYOUT = {
     'title': (470, 132, 500, 56),
     'cap_y': 828,
@@ -362,12 +363,14 @@ SKIRMISH_LAYOUT = {
     'row_h': 48,
     'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
     'note': (184, 752, 568, 56),
-    'map_box': (800, 228, 472, 244),
-    'thumb': (928, 284, 216, 178),     # the map's 108x89 <map>.bmp at 2x
-    'map_prev': (856, 345, 56, 56),    # map picker arrows either side of it
-    'map_next': (1160, 345, 56, 56),
-    'ship_box': (800, 488, 472, 340),
-    'preview': (928, 540, 216, 216),
+    'map_box': (800, 228, 472, 296),
+    'thumb': (950, 284, 174, 143),     # the map's 108x89 <map>.bmp at 1.6x
+    'map_prev': (856, 328, 56, 56),    # map picker arrows either side of it
+    'map_next': (1160, 328, 56, 56),
+    'map_info': (816, 434, 440, 82),   # map facts: three lines of two
+    'ship_box': (800, 544, 472, 284),
+    'preview': (816, 594, 160, 160),
+    'ship_info': (986, 594, 270, 160), # six lines of ship description
     'ship_prev': (856, 764, 56, 56),
     'ship_name': (920, 764, 232, 56),
     'ship_next': (1160, 764, 56, 56),
@@ -401,9 +404,11 @@ def skirmish_center():
         slot(d, *nxt)
     text_well(d, *L['note'])
     text_well(d, *L['thumb'])
+    text_well(d, *L['map_info'])
     slot(d, *L['map_prev'])
     slot(d, *L['map_next'])
     text_well(d, *L['preview'])
+    text_well(d, *L['ship_info'])
     slot(d, *L['ship_prev'])
     text_well(d, *L['ship_name'])
     slot(d, *L['ship_next'])

@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "shell_screens.h"
 #include "skirmish.h"
+#include "skirmish_info_policy.h"
 #include "skirmish_policy.h"
 #include "skirmish_thumb_policy.h"
 #include "vehicle_preview.h"
@@ -74,9 +75,10 @@ namespace BZROpenShim
             constexpr char kPanelTexture[] = "osh_skirmish_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
             const Shell::Rect kSettingsBox{ 168.0f, 228.0f, 600.0f, 600.0f };
-            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 244.0f };
-            const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
-            const Shell::Rect kShipBox{ 800.0f, 488.0f, 472.0f, 340.0f };
+            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 296.0f };
+            const Shell::Rect kThumbRect{ 950.0f, 284.0f, 174.0f, 143.0f };  // <map>.bmp (108x89) at 1.6x
+            const Shell::Rect kMapInfoRect{ 816.0f, 434.0f, 440.0f, 82.0f };  // map facts, two to a line
+            const Shell::Rect kShipBox{ 800.0f, 544.0f, 472.0f, 284.0f };
             constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
             constexpr float kRowX = 184.0f, kRowY = 284.0f, kRowPitch = 52.0f, kRowH = 48.0f;
             constexpr float kLabelW = 236.0f, kArrowW = 56.0f, kValueW = 200.0f, kGap = 8.0f;
@@ -88,9 +90,15 @@ namespace BZROpenShim
             const Shell::Rect kNoteRect{ 184.0f, 752.0f, 568.0f, 56.0f };
             // The map picker: arrows either side of the thumbnail, the map name
             // in the box header.
-            const Shell::Rect kMapPrevRect{ 856.0f, 345.0f, 56.0f, 56.0f };
-            const Shell::Rect kMapNextRect{ 1160.0f, 345.0f, 56.0f, 56.0f };
-            const Shell::Rect kPreviewRect{ 928.0f, 540.0f, 216.0f, 216.0f };
+            const Shell::Rect kMapPrevRect{ 856.0f, 328.0f, 56.0f, 56.0f };
+            const Shell::Rect kMapNextRect{ 1160.0f, 328.0f, 56.0f, 56.0f };
+            const Shell::Rect kPreviewRect{ 816.0f, 594.0f, 160.0f, 160.0f };
+            const Shell::Rect kShipInfoRect{ 986.0f, 594.0f, 270.0f, 160.0f };  // ship description lines
+            constexpr float kInfoLineH = 26.0f, kInfoTop = 4.0f;  // the text blocks' line pitch and top margin
+            constexpr int kMapFacts = static_cast<int>(SkirmishInfoPolicy::kMaxFacts);
+            constexpr int kShipLines = 6;
+            const float kMapFactW = kMapInfoRect.w / 2.0f - kTextInset;
+            const float kShipLineW = kShipInfoRect.w - 2.0f * kTextInset;
             const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
             const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
@@ -214,6 +222,8 @@ namespace BZROpenShim
                 void* status = nullptr;
                 void* thumb = nullptr;
                 std::string thumbTexture;  // what `thumb` shows now
+                void* mapFacts[kMapFacts] = {};
+                void* shipLines[kShipLines] = {};
                 void* note = nullptr;
                 bool previewOpen = false;
             };
@@ -688,15 +698,64 @@ namespace BZROpenShim
                 return std::string();
             }
 
-            // The ship box: the 3D model of the picked ship, or nothing for the map's own.
+            // `<stem>.des` through the game file system; empty when there is none.
+            std::string DesText(const std::string& stem)
+            {
+                const std::string file = stem + ".des";
+                return DesReader::Bind() && DesReader::ResourceExists(file) ? DesReader::LoadPage(file) : std::string();
+            }
+
+            // One label per line; the ones past the text are blanked.
+            void SetInfoLines(void* const* labels, int count, const std::vector<std::string>& lines, float width)
+            {
+                for (int i = 0; i < count; ++i)
+                    Shell::SetLabelText(labels[i], i < static_cast<int>(lines.size())
+                                                       ? Hooks::FitShellLabelText(lines[i], width).c_str()
+                                                       : "");
+            }
+
+            // The ship box: the 3D model of the picked ship and the stock lobby's
+            // description of it, or nothing for the map's own.
             void RefreshShip()
             {
                 const State& s = g_State;
-                const bool picked = s.ship != 0;
+                const std::string odf = s.ship != 0 ? s.ships[s.ship - 1]->odf : "";
+                const std::string mesh = odf.empty() ? std::string() : VehiclePreview::MeshStemForOdf(odf);
+                std::string text = odf.empty() ? std::string() : DesText(odf);
+                // The pilots' .des is named after their mesh (asuser: aspilo.des).
+                // Not for other ships: a modded one may share a stock mesh only.
+                if (text.empty() && odf.size() == 6 && odf.compare(2, 4, "user") == 0)
+                    text = DesText(mesh);
+                SetInfoLines(s.shipLines, kShipLines,
+                             SkirmishInfoPolicy::ShipLines(text, kShipLines,
+                                                           [](const std::string& line) {
+                                                               return Hooks::FitShellLabelText(line, kShipLineW) == line;
+                                                           }),
+                             kShipLineW);
                 if (!s.previewOpen)
                     return;
-                if (!picked || !VehiclePreview::Show(VehiclePreview::MeshStemForOdf(s.ships[s.ship - 1]->odf)))
+                if (odf.empty() || !VehiclePreview::Show(mesh))
                     VehiclePreview::Hide();
+            }
+
+            // The facts under the map picture, from the map's .des. A workshop
+            // map's folder is not mounted here, so its files are read there:
+            // <stem>.mpdes first, which the waiting room shows in place of the
+            // .des (map_folder_items.h).
+            void RefreshMapFacts()
+            {
+                const MapChoice& map = g_Maps[g_State.map];
+                std::vector<std::string> facts;
+                if (map.stock)
+                    facts = SkirmishInfoPolicy::MapFacts(DesText(map.stem));
+                else if (!map.folder.empty())
+                {
+                    std::string text;
+                    for (const char* ext : { ".mpdes", ".des" })
+                        if (facts.empty() && ReadSmallFile(map.folder / (map.stem + ext), text, 64 * 1024))
+                            facts = SkirmishInfoPolicy::MapFacts(text);
+                }
+                SetInfoLines(g_State.mapFacts, kMapFacts, facts, kMapFactW);
             }
 
             // The MP lobby's map picture: the <map>.bmp each map ships (the
@@ -781,7 +840,10 @@ namespace BZROpenShim
             void RefreshRow(int row)
             {
                 if (row == RowMap)
+                {
                     RefreshThumb();
+                    RefreshMapFacts();
+                }
                 if (g_State.values[row])
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
@@ -969,6 +1031,13 @@ namespace BZROpenShim
                 Shell::AddButton(parent, c.panel, name, next, ">", *c.skin, 1.0f, 0.0f, onNext);
             }
 
+            void AddInfoLabel(const Containers& c, void* parent, const char* kind, int i, const Shell::Rect& r, void*& out)
+            {
+                char name[48] = {};
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_%s%d", kind, i);
+                out = Shell::AddLabel(parent, c.panel, name, r, "");
+            }
+
             template <int R>
             void BuildRow(const Containers& c)
             {
@@ -1042,6 +1111,11 @@ namespace BZROpenShim
                 g_State.values[RowShip] =
                     Shell::AddLabel(c.ship, panel, "OpenShimSkirmish_ValueShip", Inset(kShipNameRect), "");
                 AddArrows(c, c.ship, RowShip, kShipPrevRect, kShipNextRect, &OnPrev<RowShip>, &OnNext<RowShip>);
+                for (int i = 0; i < kShipLines; ++i)
+                    AddInfoLabel(c, c.ship, "ShipInfo", i,
+                                 { kShipInfoRect.x + kTextInset, kShipInfoRect.y + kInfoTop + kInfoLineH * static_cast<float>(i),
+                                   kShipLineW, kInfoLineH },
+                                 g_State.shipLines[i]);
 
                 // The map box header is the picked map's name.
                 g_State.values[RowMap] = Shell::AddLabel(
@@ -1050,6 +1124,11 @@ namespace BZROpenShim
                 g_State.thumb = Shell::AddPanel(c.map, panel, "OpenShimSkirmish_Thumb", kThumbRect, nullptr,
                                                Shell::kControlFlags);
                 AddArrows(c, c.map, RowMap, kMapPrevRect, kMapNextRect, &OnPrev<RowMap>, &OnNext<RowMap>);
+                for (int i = 0; i < kMapFacts; ++i)
+                    AddInfoLabel(c, c.map, "MapInfo", i,
+                                 { kMapInfoRect.x + kTextInset + (i % 2 ? kMapInfoRect.w / 2.0f : 0.0f),
+                                   kMapInfoRect.y + kInfoTop + kInfoLineH * static_cast<float>(i / 2), kMapFactW, kInfoLineH },
+                                 g_State.mapFacts[i]);
 
                 Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", kLaunchRect,
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,
