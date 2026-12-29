@@ -198,10 +198,6 @@
                 GetProcAddress(
                     ogreModule,
                     "?lock@HardwareBuffer@Ogre@@QAEPAXW4LockOptions@12@W4UploadOptions@12@@Z"));
-            g_OgreHardwareBufferUnlock =
-                reinterpret_cast<FnHardwareBufferUnlock>(GetProcAddress(
-                    ogreModule,
-                    "?unlock@HardwareBuffer@Ogre@@UAEXXZ"));
             g_OgreVertexBufferBindingSetBinding =
                 reinterpret_cast<FnVertexBufferBindingSetBinding>(GetProcAddress(
                     ogreModule,
@@ -268,7 +264,7 @@
                 g_OgreHardwareBufferHasShadow &&
                 g_OgreHardwareBufferManagerGetSingletonPtr &&
                 g_OgreHardwareBufferManagerCreateVertexBuffer &&
-                g_OgreHardwareBufferLock && g_OgreHardwareBufferUnlock &&
+                g_OgreHardwareBufferLock &&
                 g_OgreVertexBufferBindingSetBinding &&
                 g_OgreHardwareVertexBufferSharedPtrDestructor;
             if (skinSourcePolicyRequested && !skinSourcePolicyAvailable)

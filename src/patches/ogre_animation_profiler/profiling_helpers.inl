@@ -977,6 +977,15 @@
             return *reinterpret_cast<void* const*>(&buffer);
         }
 
+        // Must dispatch through the vtable. D3D11HardwareVertexBuffer forwards
+        // lock/unlock to an inner buffer, and its own unlockImpl is empty, so
+        // calling the exported HardwareBuffer::unlock directly leaves that inner
+        // buffer mapped and never uploads what was written to it (#1945).
+        void UnlockHardwareBuffer(void* buffer)
+        {
+            static_cast<Ogre::HardwareBuffer*>(buffer)->unlock();
+        }
+
         bool RetrofitVertexSourceShadow(
             const Ogre::VertexData* vertexData,
             unsigned short source)
@@ -988,7 +997,7 @@
                 !g_OgreVertexBufferGetVertexSize ||
                 !g_OgreHardwareBufferManagerGetSingletonPtr ||
                 !g_OgreHardwareBufferManagerCreateVertexBuffer ||
-                !g_OgreHardwareBufferLock || !g_OgreHardwareBufferUnlock ||
+                !g_OgreHardwareBufferLock ||
                 !g_OgreVertexBufferBindingSetBinding ||
                 !g_OgreHardwareVertexBufferSharedPtrDestructor)
             {
@@ -1066,7 +1075,7 @@
                 if (!sourceBytes)
                     throw std::bad_alloc();
                 std::memcpy(copy.data(), sourceBytes, sizeBytes);
-                g_OgreHardwareBufferUnlock(oldBuffer);
+                UnlockHardwareBuffer(oldBuffer);
                 oldLocked = false;
 
                 failureStage = 4;
@@ -1090,7 +1099,7 @@
                 if (!destinationBytes)
                     throw std::bad_alloc();
                 std::memcpy(destinationBytes, copy.data(), sizeBytes);
-                g_OgreHardwareBufferUnlock(replacement.object);
+                UnlockHardwareBuffer(replacement.object);
                 replacementLocked = false;
 
                 failureStage = 6;
@@ -1109,12 +1118,12 @@
                     failureStage, std::memory_order_relaxed);
                 if (replacementLocked && replacement.object)
                 {
-                    try { g_OgreHardwareBufferUnlock(replacement.object); }
+                    try { UnlockHardwareBuffer(replacement.object); }
                     catch (...) {}
                 }
                 if (oldLocked)
                 {
-                    try { g_OgreHardwareBufferUnlock(oldBuffer); }
+                    try { UnlockHardwareBuffer(oldBuffer); }
                     catch (...) {}
                 }
                 if (replacementConstructed)
