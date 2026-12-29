@@ -43,6 +43,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include "engine_flame_color.h"
+#include "sprite_color_hook.h"
 #include "odf_item_hooks.h"
 #include "scene_mutation_drain.h"
 #include <Windows.h>
@@ -685,37 +686,23 @@ namespace BZROpenShim
             Log(L"[FLAME] Secondary engine flame variants cloned (rgbQueues=%u)\n",
                 static_cast<unsigned>(g_RgbFlameVariants.size()));
         }
-        static thread_local uint32_t g_FlameSubmitRgb = 0xFFFFFFFFu;
-        static InlineDetour32 g_FlameSpriteColourDetour;
-        using FnSpriteColour = uint32_t(__cdecl*)(uint32_t, uint32_t);
-        static FnSpriteColour g_OriginalFlameSpriteColour = nullptr;
-
-        static uint32_t __cdecl FlameSpriteColourHook(uint32_t mode, uint32_t palette)
-        {
-            const uint32_t stock = g_OriginalFlameSpriteColour(mode, palette);
-            return g_FlameSubmitRgb == 0xFFFFFFFFu ? stock
-                : EngineFlameColor::TintVertex(stock, g_FlameSubmitRgb);
-        }
-
         static bool EnsureFlameRgbHook()
         {
             HookEngine::FrameThreadSitesScope frameSites;
-            if (g_OriginalFlameSpriteColour)
+            static bool ready = false;
+            if (ready)
                 return true;
             static bool attempted = false;
             if (attempted)
                 return false;
             attempted = true;
-            const uintptr_t address = HookEngine::ResolveNamedAddress("EngineFlame::SpriteColour");
-            constexpr uint8_t prologue[] = {0x55, 0x8B, 0xEC, 0x51, 0x8B, 0x45, 0x08};
-            if (!address || !InstallInlineDetour32(g_FlameSpriteColourDetour, address,
-                    reinterpret_cast<void*>(FlameSpriteColourHook), sizeof(prologue), prologue, sizeof(prologue), BZROpenShim::PublishTrampolineSlot(g_OriginalFlameSpriteColour)))
+            if (!SpriteColorHook::EnsureInstalled())
             {
                 Log(L"[FLAME] RGB sprite color hook unavailable; keeping stock flames\n");
                 return false;
             }
-            g_OriginalFlameSpriteColour = reinterpret_cast<FnSpriteColour>(g_FlameSpriteColourDetour.trampoline);
-            Log(L"[FLAME] RGB sprite color hook installed at 0x%08X\n", static_cast<uint32_t>(address));
+            ready = true;
+            Log(L"[FLAME] RGB sprite color hook ready\n");
             return true;
         }
 
@@ -761,12 +748,7 @@ namespace BZROpenShim
                 {
                     const int shift = 16 - 8 * i;
                     const uint32_t channel = static_cast<uint32_t>(entry.first) & (0xFFu << shift);
-                    struct TintScope
-                    {
-                        uint32_t previous = g_FlameSubmitRgb;
-                        ~TintScope() { g_FlameSubmitRgb = previous; }
-                    } scope;
-                    g_FlameSubmitRgb = channel;
+                    SpriteColorHook::FlameRgbScope scope(channel);
                     g_BzrFn_EngineFlameSubmit(managers[i].bytes, camera);
                 }
             }

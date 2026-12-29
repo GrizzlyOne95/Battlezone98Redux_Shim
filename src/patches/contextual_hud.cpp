@@ -2,6 +2,7 @@
 #include "hud_ownership_policy.h"
 #include "hud_palette.h"
 #include "intro_cockpit.h"
+#include "sprite_color_hook.h"
 #include "BZROpenShim.h"
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
@@ -63,8 +64,8 @@ namespace BZROpenShim::ContextualHud
         uint32_t g_color[2]{}, g_text = 0, g_font = 0, g_sprite = 0, g_sizedSprite = 0;
         uint32_t g_getTeam = 0, g_getPlayer = 0, g_values[4]{}, g_carrier = 0, g_selected = 0, g_linkable = 0, g_ammo = 0, g_weapon = 0;
         uint32_t g_sites[7]{};
-        InlineDetour32 g_detours[2]{};
-        std::atomic<uintptr_t> g_originalColor[2]{};
+        InlineDetour32 g_fillDetour{};
+        Color g_originalFillColor = nullptr;
         uint32_t g_commandRender = 0, g_commandSlot = 0, g_commandBindings = 0;
         uint32_t g_commandInputs = 0, g_commandMouse = 0, g_commandRects = 0, g_commandAlt = 0;
         uintptr_t g_commandInstance = 0; // Identity only; never dereferenced after a draw.
@@ -645,12 +646,9 @@ namespace BZROpenShim::ContextualHud
             return true;
         }
 
-        template<size_t Index>
-        uint32_t __cdecl ColorHook(uint32_t a, uint32_t b)
+        uint32_t __cdecl FillColorHook(uint32_t a, uint32_t b)
         {
-            auto address = g_originalColor[Index].load(std::memory_order_acquire);
-            while (!address) { YieldProcessor(); address = g_originalColor[Index].load(std::memory_order_acquire); }
-            return ScaleAlpha(reinterpret_cast<Color>(address)(a,b), g_drawOpacity);
+            return ScaleAlpha(g_originalFillColor(a, b), g_drawOpacity);
         }
 
         template<Group Role>
@@ -759,18 +757,24 @@ namespace BZROpenShim::ContextualHud
             if (!BindRows()) return false;
             ResolveLocalPlayerLookupForVerifiedGogBuild();
             if (!g_GameObjectGetHandleAddr || !g_BzrFn_GetPlayerHandle) return false;
-            // Both native mode-to-ARGB helpers start with ten whole, relocatable
-            // bytes. Context lives only around the seven owned draw calls and
-            // existing scrap/pilot plate adapters. All other draws pass through.
-            static const uint8_t expected[2][10] = {
-                {0x55,0x8B,0xEC,0x51,0x8B,0x45,0x08,0x83,0xE0,0x07},
-                {0x55,0x8B,0xEC,0x51,0x8B,0x45,0x0C,0x83,0xE0,0x07},
+            // The sprite mode-to-ARGB helper (g_color[0]) is shared with
+            // EngineFlames RGB tinting via SpriteColorHook; the fill helper
+            // (g_color[1]) is owned exclusively here. Both start with ten
+            // whole, relocatable bytes.
+            static const uint8_t expectedFill[10] = {
+                0x55,0x8B,0xEC,0x51,0x8B,0x45,0x0C,0x83,0xE0,0x07
             };
-            void* const hooks[] = {reinterpret_cast<void*>(ColorHook<0>), reinterpret_cast<void*>(ColorHook<1>)};
-            for (size_t i = 0; i < 2; ++i)
+            if (!SpriteColorHook::EnsureInstalled(g_color[0])) return false;
+            if (!InstallInlineDetour32(
+                    g_fillDetour,
+                    g_color[1],
+                    reinterpret_cast<void*>(FillColorHook),
+                    sizeof(expectedFill),
+                    expectedFill,
+                    sizeof(expectedFill),
+                    BZROpenShim::PublishTrampolineSlot(g_originalFillColor)))
             {
-                if (!InstallInlineDetour32(g_detours[i],g_color[i],hooks[i],10,expected[i],10)) return false;
-                g_originalColor[i].store(reinterpret_cast<uintptr_t>(g_detours[i].trampoline),std::memory_order_release);
+                return false;
             }
             bool ok = true;
             ok = RedirectCallTarget(g_sites[0],g_text,reinterpret_cast<uintptr_t>(TextDraw<Group::Scrap>)) && ok;

@@ -1,4 +1,5 @@
 #include "contextual_hud_policy.h"
+#include "sprite_color_hook.h"
 #include "test_check.h"
 #include <limits>
 using namespace BZROpenShim::ContextualHud;
@@ -145,4 +146,16 @@ int main()
     Check(ScaleAlpha(0x804080FF,0)==0x004080FF,"hidden leaves RGB intact");
     Check(ScaleAlpha(0x804080FF,std::numeric_limits<float>::quiet_NaN())==0x804080FF,
         "bad opacity fails visible");
+
+    // Shared sprite color hook composition (ContextualHud + EngineFlames).
+    using BZROpenShim::SpriteColorHook::ApplyTransforms;
+    using BZROpenShim::SpriteColorHook::kNoFlameRgbOverride;
+    Check(ApplyTransforms(0xA0112233u, kNoFlameRgbOverride, 1.0f) == 0xA0112233u,
+        "no flame tint and full HUD opacity returns stock color unchanged");
+    Check(ApplyTransforms(0xA0112233u, 0x00FF6814u, 1.0f) == 0xA0FF6814u,
+        "flame RGB tint replaces RGB while preserving stock alpha");
+    Check(ApplyTransforms(0x80112233u, kNoFlameRgbOverride, 0.25f) == 0x20112233u,
+        "HUD fade scales alpha while preserving stock RGB");
+    Check(ApplyTransforms(0x80112233u, 0x00FF6814u, 0.25f) == 0x20FF6814u,
+        "flame RGB tint and HUD fade compose independently on RGB and alpha");
 }
