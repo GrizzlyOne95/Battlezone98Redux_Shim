@@ -264,6 +264,31 @@ void TestLoadedGame()
     Check(!IsLoadedGame(false, MissionSource::Unknown, 0.5f), "in both directions");
 }
 
+static void TestBonus()
+{
+    namespace P = SkirmishPolicy;
+    Check(P::BonusFor(0).scrap == 0 && P::BonusFor(1).pilots == 0, "nothing below Medium");
+    Check(P::BonusFor(2).scrap == 20 && P::BonusFor(2).pilots == 5, "Medium pays 20 scrap and 5 pilots");
+    Check(P::BonusFor(-1).scrap == 20, "the game difficulty counts as Medium");
+    Check(P::BonusFor(4).scrap == 40 && P::BonusFor(4).interval == 65.0f, "Very Hard pays double, twice as often");
+
+    Check(P::AiCoreRunsTeam(true, false, false, P::Ai2Mode::Off), "aiCore pays the first AI");
+    Check(P::AiCoreRunsTeam(true, false, true, P::Ai2Mode::Enemy), "aiCore pays an enemy second AI");
+    Check(!P::AiCoreRunsTeam(true, false, true, P::Ai2Mode::Ffa), "aiCore leaves out a free-for-all AI");
+    Check(!P::AiCoreRunsTeam(false, false, false, P::Ai2Mode::Off), "no CR, no aiCore");
+    Check(!P::AiCoreRunsTeam(true, true, false, P::Ai2Mode::Off), "aip mode keeps aiCore off");
+
+    P::BonusTimer timer;
+    Check(!timer.Tick(50.0f, 130.0f), "nothing at once");
+    Check(timer.Tick(60.0f, 130.0f), "first payment after 10 s");
+    Check(!timer.Tick(189.0f, 130.0f), "then a full interval");
+    Check(timer.Tick(190.0f, 130.0f), "second payment");
+    Check(!timer.Tick(5.0f, 130.0f) && timer.Tick(15.0f, 130.0f), "a clock that went back starts over");
+    timer.StartLoaded();
+    Check(!timer.Tick(500.0f, 65.0f) && !timer.Tick(564.0f, 65.0f) && timer.Tick(565.0f, 65.0f),
+          "a loaded save waits a full interval of its difficulty");
+}
+
 int main()
 {
     TestParseAi2();
@@ -277,6 +302,7 @@ int main()
     TestStrategyGameType();
     TestScrapScout();
     TestLoadedGame();
+    TestBonus();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
     std::printf("skirmish_policy_tests: all checks passed\n");

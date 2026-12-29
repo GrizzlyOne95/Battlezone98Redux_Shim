@@ -240,6 +240,75 @@ namespace BZROpenShim
         constexpr size_t kScoutRevealCount = 10;
         constexpr size_t kScoutMaxScavengers = 64;
 
+        // ---- AI bonus --------------------------------------------------------------------
+        // Scrap and pilots over time for an AI on a build plan, as CR's aiCore
+        // pays (UpdateResourceBoosting): Medium and up, more and more often with
+        // difficulty. CR pays the teams it runs; this covers the ones it does not.
+        constexpr float kBonusFirstSeconds = 10.0f;
+        constexpr float kBonusIntervalSeconds = 130.0f; // aiCore: 120 plus -20..40
+
+        struct Bonus
+        {
+            int scrap = 0;
+            int pilots = 0;
+            float interval = 0.0f;
+        };
+
+        // -1 means the game difficulty; the caller resolves it. Unresolved counts as Medium.
+        inline Bonus BonusFor(int difficulty)
+        {
+            static const float kAmount[] = { 0.0f, 0.0f, 1.0f, 1.5f, 2.0f };
+            static const float kTimer[] = { 1.5f, 1.25f, 1.0f, 0.75f, 0.5f };
+            const int d = (difficulty >= 0 && difficulty <= kMaxDifficulty) ? difficulty : 2;
+            return { static_cast<int>(20.0f * kAmount[d]), static_cast<int>(5.0f * kAmount[d]),
+                     kBonusIntervalSeconds * kTimer[d] };
+        }
+
+        // Whether CR's aiCore runs (and so pays) the team. It stays off in aip
+        // mode and never takes a free-for-all second AI.
+        inline bool AiCoreRunsTeam(bool scriptsServed, bool aipMode, bool secondAi, Ai2Mode ai2)
+        {
+            return scriptsServed && !aipMode && !(secondAi && ai2 == Ai2Mode::Ffa);
+        }
+
+        class BonusTimer
+        {
+        public:
+            void Clear() { m_started = m_loaded = false; }
+
+            // A loaded save waits a full interval, so reloading earns nothing.
+            void StartLoaded()
+            {
+                m_started = false;
+                m_loaded = true;
+            }
+
+            // True when a payment is due.
+            bool Tick(float now, float interval)
+            {
+                if (!std::isfinite(now))
+                    return false;
+                // First call, or the game clock went back.
+                if (!m_started || now < m_now)
+                {
+                    m_started = true;
+                    m_due = now + (m_loaded ? interval : kBonusFirstSeconds);
+                    m_loaded = false;
+                }
+                m_now = now;
+                if (now < m_due)
+                    return false;
+                m_due = now + interval;
+                return true;
+            }
+
+        private:
+            bool m_started = false;
+            bool m_loaded = false;
+            float m_now = 0.0f;
+            float m_due = 0.0f;
+        };
+
         class ScrapScout
         {
         public:
