@@ -48,6 +48,42 @@ namespace BZROpenShim
             return *a == *b;
         }
 
+        // What the engine's mission loader was last given: a new game and a
+        // restart load the map's .bzn, Load Game a .sav.
+        enum class MissionSource
+        {
+            Unknown, // the loader is not hooked on this build
+            Map,
+            Save
+        };
+
+        inline MissionSource ClassifyMissionPath(const char* path)
+        {
+            size_t length = 0;
+            while (path && path[length])
+                ++length;
+            if (length < 4)
+                return MissionSource::Unknown;
+            const char* const extension = path + length - 4;
+            if (EqualsNoCase(extension, ".sav"))
+                return MissionSource::Save;
+            return EqualsNoCase(extension, ".bzn") ? MissionSource::Map : MissionSource::Unknown;
+        }
+
+        // Mission time past this at the first tick means a loaded save when the
+        // source is not known. The mission clock runs while the map loads, so a
+        // slow load alone can pass it.
+        constexpr float kLoadedGameTime = 10.0f;
+
+        // Whether the first tick belongs to a game that already has its
+        // Recyclers and scrap.
+        inline bool IsLoadedGame(bool enemyHasProducer, MissionSource source, float gameTime)
+        {
+            if (enemyHasProducer || source == MissionSource::Save)
+                return true;
+            return source == MissionSource::Unknown && gameTime > kLoadedGameTime;
+        }
+
         // Unknown or empty values are off, as before.
         inline Ai2Mode ParseAi2(const char* value)
         {
