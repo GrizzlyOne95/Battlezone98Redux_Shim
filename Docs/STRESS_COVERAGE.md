@@ -43,6 +43,7 @@ Key = first cell of the row up to its first ` (`.
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | PathSpawn load state | none:needs a savegame load of a mission whose class creates a PathSpawn; the plan has none |
 | Galaxy.dll resend guard | none:needs the local Galaxy helper to reset the connection during startup; the plan has no such helper |
+| Hunt task dead team slot guard | none:needs a team slot left on a destroyed object when an AI unit picks a place to hunt |
 | FollowTask null-weapon guard | none:needs a follower whose weapons are all masked off; no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Objective marker limit | features:luacheck |
