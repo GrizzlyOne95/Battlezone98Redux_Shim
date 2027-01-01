@@ -94,12 +94,24 @@ namespace BZROpenShim::HudPalette
             __finally { *tint = saved; }
         }
 
-        void __cdecl AmmoSprite(void* v, void* m, int id, int x, int y, int w, int h, uint32_t f, float z)
+        void __cdecl AmmoLabelSprite(void* v, void* m, int id, int x, int y, int w, int h, uint32_t f, float z)
         {
             if (ContextualHud::ExternallyOwned(ContextualHud::Group::Ammo)) return;
+            if (!ContextualHud::TransformNativeHudLabel(ContextualHud::Group::Ammo, x, y, w, h, f)) return;
             const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Ammo);
             __try { TintedSprite(v, m, id, x, y, w, h, f, z, Read()[Role::Ammo]); }
             __finally { ContextualHud::EndDraw(previous); }
+        }
+
+        void __cdecl AmmoFillSprite(void* v, void* m, int id, int x, int y, int w, int h, uint32_t f, float z)
+        {
+            if (ContextualHud::ExternallyOwned(ContextualHud::Group::Ammo)) return;
+            int savedPane[4]{};
+            bool paneModified = false;
+            if (!ContextualHud::BeginNativeHudFill(ContextualHud::Group::Ammo, v, x, y, w, h, savedPane, paneModified)) return;
+            const float previous = ContextualHud::BeginDraw(ContextualHud::Group::Ammo);
+            __try { TintedSprite(v, m, id, x, y, w, h, f, z, Read()[Role::Ammo]); }
+            __finally { ContextualHud::EndDraw(previous); ContextualHud::EndNativeHudFill(v, savedPane, paneModified); }
         }
 
         void __cdecl BackgroundSprite(void* v, void* m, int id, int x, int y, int w, int h, uint32_t f, float z)
@@ -203,8 +215,8 @@ namespace BZROpenShim::HudPalette
     {
         if (g_ammoReady) return true;
         if (!BindAmmoDrawAdapters()) return false;
-        g_ammoReady = RedirectCallTarget(g_ammoSites[0],g_sprite,reinterpret_cast<uintptr_t>(AmmoSprite)) &&
-            RedirectCallTarget(g_ammoSites[1],g_sprite,reinterpret_cast<uintptr_t>(AmmoSprite));
+        g_ammoReady = RedirectCallTarget(g_ammoSites[0],g_sprite,reinterpret_cast<uintptr_t>(AmmoLabelSprite)) &&
+            RedirectCallTarget(g_ammoSites[1],g_sprite,reinterpret_cast<uintptr_t>(AmmoFillSprite));
         return g_ammoReady;
     }
 

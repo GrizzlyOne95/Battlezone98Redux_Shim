@@ -1,0 +1,9 @@
+# Native HUD hull/ammo meter layout adapter (#1973) and EXU overlay font probe (#256, #257)
+
+- **Result:** Pass in both Legacy 1.5 HUD (`ScrapPilotHud = Legacy`) and stock Redux HUD (`ScrapPilotHud = Stock`, `LegacyHud = 0`). Timed `GetTime()` probe verified four phases against `OPENSHIM_FRAME_CAPTURE` timestamps (`100` baseline, `240` hidden, `380` moved to hull `460,260,72x140` and ammo `550,260,44x140`, `520` restored):
+  - **OpenShim #1973:** `exu.IsNativeHudLayoutAvailable("hull"/"ammo")` returned `true`; default rects reported `hull=(880,539,73,143)` and `ammo=(956,537,40,145)`; meters disappeared in frame `240`, rendered cleanly at the moved rects in frame `380` (including labels and ammo cost marker), and restored cleanly in frame `520` in both HUD modes.
+  - **EXU #257:** `addon/_exu257_probe/Probe257Overlay.fontdef` (`Probe257OverlayFont`) auto-discovered without `AddOverlayFontDirectory` and rendered green `(51,255,76)`.
+  - **EXU #256:** Not reproduced across five variants (`EXU_HUD/Text/CRBZoneOverlayFont` auto, manual `CR_OverlayFont`, color-before-font, shared amber, default no-`SetOverlayTextColor`); auto white median `(236,243,249)` matched `CR_OverlayFont` `(236,243,249)`.
+- **Setup:** GOG 2.2.301, single player, DX11, background 1280x720 (`OPENSHIM_FRAME_CAPTURE=100,240,380,520`), `openshim.dll` `A557C7820561`, `exu.dll` `461D7BAD53F8`, 2 runs (Legacy 1.5 HUD + Redux HUD). All game files and saves restored and hash-verified after each run.
+- **Not covered:** DX9, OpenGL, non-1280x720 / ultrawide, multiplayer, and setting a target rect equal to the Redux default rect while Legacy 1.5 HUD is active (`GetNativeHudMeterDefaultRect` currently observes Redux stock bounds).
+- **PR, test mission:** `agent/fix-1973-native-hud-adapter` (OpenShim #1973) + `agent/fix-256-257-overlay-font` (EXU #257), `crsetup.bzn` with temporary probe Lua.

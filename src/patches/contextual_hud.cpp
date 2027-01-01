@@ -2,6 +2,7 @@
 #include "hud_ownership_policy.h"
 #include "hud_palette.h"
 #include "intro_cockpit.h"
+#include "native_hud_runtime.h"
 #include "sprite_color_hook.h"
 #include "BZROpenShim.h"
 #include "bzr_hooks.h"
@@ -12,7 +13,9 @@
 #include "patcher.h"
 #include "shim_log.h"
 #include <Windows.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -71,7 +74,20 @@ namespace BZROpenShim::ContextualHud
         uintptr_t g_commandInstance = 0; // Identity only; never dereferenced after a draw.
         int g_commandBound = 0;
         uint32_t g_meterRender = 0, g_meterSites[6]{}, g_maxAmmo = 0, g_health = 0, g_maxHealth = 0, g_equipped = 0, g_fill = 0;
+        uint32_t g_statusSlot = 0, g_viewW = 0, g_viewH = 0, g_uiScale = 0, g_meterBounds = 0;
         int g_meterBound = 0;
+        int g_nativeHudBound = 0;
+        std::atomic<bool> g_statusSlotReady{false}, g_nativeHudReady{false};
+        std::atomic<StatusRenderOverride> g_statusRenderOverride{nullptr};
+        struct NativeHudFrame
+        {
+            NativeHud::RenderPlan hullPlan;
+            NativeHud::RenderPlan ammoPlan;
+            bool active = false;
+            bool hasHull = false;
+            bool hasAmmo = false;
+        };
+        thread_local NativeHudFrame g_nativeHudFrame;
         constexpr size_t kRadar = static_cast<size_t>(Group::Radar);
         uint32_t g_radarRender = 0, g_radarSlot = 0, g_radarContactCall = 0, g_radarContactTime = 0, g_radarTime = 0;
         uint32_t g_radarRect = 0;
@@ -434,10 +450,118 @@ namespace BZROpenShim::ContextualHud
                     {"HudFadeAmmoMark1",&g_meterSites[4]}, {"HudFadeAmmoMark2",&g_meterSites[5]},
                     {"HudFadeMaxAmmo",&g_maxAmmo}, {"HudFadeHealth",&g_health},
                     {"HudFadeMaxHealth",&g_maxHealth}, {"HudFadeEquippedWeapon",&g_equipped}, {"HudFadeMeterFillRect",&g_fill},
+                    {"HudSpriteSubmit",&g_sizedSprite}, {"HudFadeFont",&g_font}, {"HudFadeGetPlayer",&g_getPlayer},
                 };
                 g_meterBound = HookEngine::BindEngineRows("Hull/ammo HUD fading",rows) && HudPalette::BindAmmoDrawAdapters() ? 1 : -1;
             }
             return g_meterBound > 0;
+        }
+
+        bool SameRect(const NativeHud::Rect& a, const NativeHud::Rect& b) noexcept
+        {
+            return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+        }
+
+        const NativeHud::RenderPlan* ActiveNativePlan(Group group) noexcept
+        {
+            if (!g_nativeHudFrame.active) return nullptr;
+            if (group == Group::Hull && g_nativeHudFrame.hasHull) return &g_nativeHudFrame.hullPlan;
+            if (group == Group::Ammo && g_nativeHudFrame.hasAmmo) return &g_nativeHudFrame.ammoPlan;
+            return nullptr;
+        }
+
+        void BeginNativeHudFrame() noexcept
+        {
+            g_nativeHudFrame = {};
+            if (!g_nativeHudReady.load(std::memory_order_acquire)) return;
+            const NativeHud::Frame frame = NativeHud::Runtime::BeginFrame();
+            __try
+            {
+                if (!g_getPlayer || !reinterpret_cast<Current>(g_getPlayer)()) return;
+                const int viewW = *reinterpret_cast<const int*>(g_viewW);
+                const int viewH = *reinterpret_cast<const int*>(g_viewH);
+                if (viewW <= 0 || viewH <= 0) return;
+                const uint64_t scaleBits = reinterpret_cast<uint64_t(__cdecl*)()>(g_uiScale)();
+                float sx = 1.0f, sy = 1.0f;
+                const uint32_t sxBits = static_cast<uint32_t>(scaleBits & 0xFFFFFFFFu);
+                const uint32_t syBits = static_cast<uint32_t>(scaleBits >> 32);
+                std::memcpy(&sx, &sxBits, sizeof(sx));
+                std::memcpy(&sy, &syBits, sizeof(sy));
+                if (!std::isfinite(sx) || !std::isfinite(sy) || sx <= 0.0f || sy <= 0.0f) return;
+                const auto* bounds = reinterpret_cast<const int*>(g_meterBounds);
+                const int anchorX = (viewW * bounds[2]) / 2 + static_cast<int>(static_cast<float>(bounds[0]) * sx);
+                const int anchorY = (viewH * bounds[3]) / 2 + static_cast<int>(static_cast<float>(bounds[1]) * sy);
+                const int hL = static_cast<int>((static_cast<float>(bounds[6]) * sx) / 2.0f) + anchorX;
+                const int hT = static_cast<int>((static_cast<float>(bounds[7]) * sy) / 2.0f) + anchorY;
+                const int hR = static_cast<int>((static_cast<float>(bounds[8]) * sx) / 2.0f) + anchorX;
+                const int hB = static_cast<int>((static_cast<float>(bounds[9]) * sy) / 2.0f) + anchorY;
+                const int aL = static_cast<int>((static_cast<float>(bounds[10]) * sx) / 2.0f) + anchorX;
+                const int aT = static_cast<int>((static_cast<float>(bounds[11]) * sy) / 2.0f) + anchorY;
+                const int aR = static_cast<int>((static_cast<float>(bounds[12]) * sx) / 2.0f) + anchorX;
+                const int aB = static_cast<int>((static_cast<float>(bounds[13]) * sy) / 2.0f) + anchorY;
+                g_nativeHudFrame.hasHull = NativeHud::Runtime::Observe(
+                    NativeHud::Meter::Hull, frame, {hL, hT, hR - hL + 1, hB - hT + 1}, g_nativeHudFrame.hullPlan);
+                g_nativeHudFrame.hasAmmo = NativeHud::Runtime::Observe(
+                    NativeHud::Meter::Ammo, frame, {aL, aT, aR - aL + 1, aB - aT + 1}, g_nativeHudFrame.ammoPlan);
+                g_nativeHudFrame.active = g_nativeHudFrame.hasHull || g_nativeHudFrame.hasAmmo;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                g_nativeHudFrame = {};
+            }
+        }
+
+        void __fastcall StatusRenderDraw(void* self, void*)
+        {
+            BeginNativeHudFrame();
+            __try
+            {
+                if (const auto overrideFn = g_statusRenderOverride.load(std::memory_order_acquire))
+                    overrideFn(self, nullptr);
+                else
+                    reinterpret_cast<CommandRender>(g_meterRender)(self);
+            }
+            __finally
+            {
+                g_nativeHudFrame = {};
+            }
+        }
+
+        bool BindNativeHud()
+        {
+            if (!g_nativeHudBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    {"LegacyHudStatusRenderSlot",&g_statusSlot}, {"HudFadeMeterRender",&g_meterRender},
+                    {"HudViewportWidth",&g_viewW}, {"HudViewportHeight",&g_viewH},
+                    {"HudFeedbackScale",&g_uiScale}, {"StatusDisplayMeterBounds",&g_meterBounds},
+                };
+                g_nativeHudBound = HookEngine::BindEngineRows("Native HUD layout", rows) && BindMeters() ? 1 : -1;
+            }
+            return g_nativeHudBound > 0;
+        }
+
+        bool InstallStatusSlot()
+        {
+            if (g_statusSlotReady.load(std::memory_order_acquire)) return true;
+            if (!BindNativeHud()) return false;
+            HookEngine::CodePatchLock lock;
+            if (g_statusSlotReady.load(std::memory_order_acquire)) return true;
+            uint32_t current = 0;
+            SIZE_T read = 0;
+            const uint32_t hook = reinterpret_cast<uint32_t>(StatusRenderDraw);
+            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(g_statusSlot),
+                &current, sizeof(current), &read) || read != sizeof(current))
+                return false;
+            if (current != g_meterRender && current != hook)
+            {
+                Log(L"[NATIVEHUD] StatusDisplay render slot is not stock (0x%08X); adapter stands down\n", current);
+                return false;
+            }
+            if (current != hook && !WritePatchBytes(g_statusSlot, reinterpret_cast<const uint8_t*>(&hook), sizeof(hook)))
+                return false;
+            g_statusSlotReady.store(true, std::memory_order_release);
+            return true;
         }
 
         struct CommandSample { uint64_t value = 0; bool interacting = false; };
@@ -692,16 +816,36 @@ namespace BZROpenShim::ContextualHud
             __finally { EndDraw(previous); }
         }
 
-        void __cdecl HullSprite(void* v, void* material, int id, int x, int y, int w, int h, uint32_t flags, float z)
+        void __cdecl HullLabel(void* v, void* material, int id, int x, int y, int w, int h, uint32_t flags, float z)
         {
             if (ExternallyOwned(Group::Hull)) return;
+            if (!TransformNativeHudLabel(Group::Hull, x, y, w, h, flags)) return;
             const float previous = BeginDraw(Group::Hull);
             __try { reinterpret_cast<SizedSprite>(g_sizedSprite)(v,material,id,x,y,w,h,flags,z); }
             __finally { EndDraw(previous); }
         }
+        void __cdecl HullFill(void* v, void* material, int id, int x, int y, int w, int h, uint32_t flags, float z)
+        {
+            if (ExternallyOwned(Group::Hull)) return;
+            int savedPane[4]{};
+            bool paneModified = false;
+            if (!BeginNativeHudFill(Group::Hull, v, x, y, w, h, savedPane, paneModified)) return;
+            const float previous = BeginDraw(Group::Hull);
+            __try { reinterpret_cast<SizedSprite>(g_sizedSprite)(v,material,id,x,y,w,h,flags,z); }
+            __finally { EndDraw(previous); EndNativeHudFill(v, savedPane, paneModified); }
+        }
         void __cdecl AmmoText(void* font, void* v, int x, int y, const char* text)
         {
             if (ExternallyOwned(Group::Ammo)) return;
+            if (const auto* plan = ActiveNativePlan(Group::Ammo))
+            {
+                if (!plan->visible) return;
+                if (!SameRect(plan->source, plan->target))
+                {
+                    NativeHud::Point mapped{};
+                    if (plan->MapPoint({x, y}, mapped)) { x = mapped.x; y = mapped.y; }
+                }
+            }
             const float previous = BeginDraw(Group::Ammo);
             __try { reinterpret_cast<Font>(g_font)(font,v,x,y,text); }
             __finally { EndDraw(previous); }
@@ -709,6 +853,19 @@ namespace BZROpenShim::ContextualHud
         void __cdecl AmmoMark(void* v, int x1, int y1, int x2, int y2, uint32_t color, uint32_t mode)
         {
             if (ExternallyOwned(Group::Ammo)) return;
+            if (const auto* plan = ActiveNativePlan(Group::Ammo))
+            {
+                if (!plan->visible) return;
+                if (!SameRect(plan->source, plan->target))
+                {
+                    NativeHud::Point p1{}, p2{};
+                    if (!plan->MapPoint({x1, y1}, p1) || !plan->MapPoint({x2 + 1, y2 + 1}, p2)) return;
+                    x1 = p1.x;
+                    y1 = p1.y;
+                    x2 = (std::max)(p1.x, p2.x - 1);
+                    y2 = (std::max)(p1.y, p2.y - 1);
+                }
+            }
             const float previous = BeginDraw(Group::Ammo);
             __try { reinterpret_cast<Fill>(g_fill)(v,x1,y1,x2,y2,color,mode); }
             __finally { EndDraw(previous); }
@@ -718,8 +875,8 @@ namespace BZROpenShim::ContextualHud
             if (g_metersReady.load(std::memory_order_acquire)) return true;
             if (!BindMeters()) return false;
             bool ok = HudPalette::InstallAmmoDrawAdapters();
-            ok = RedirectCallTarget(g_meterSites[0],g_sizedSprite,reinterpret_cast<uintptr_t>(HullSprite)) && ok;
-            ok = RedirectCallTarget(g_meterSites[1],g_sizedSprite,reinterpret_cast<uintptr_t>(HullSprite)) && ok;
+            ok = RedirectCallTarget(g_meterSites[0],g_sizedSprite,reinterpret_cast<uintptr_t>(HullLabel)) && ok;
+            ok = RedirectCallTarget(g_meterSites[1],g_sizedSprite,reinterpret_cast<uintptr_t>(HullFill)) && ok;
             ok = RedirectCallTarget(g_meterSites[2],g_font,reinterpret_cast<uintptr_t>(AmmoText)) && ok;
             for (size_t i = 3; i < 6; ++i)
                 ok = RedirectCallTarget(g_meterSites[i],g_fill,reinterpret_cast<uintptr_t>(AmmoMark)) && ok;
@@ -1040,10 +1197,127 @@ namespace BZROpenShim::ContextualHud
         g_productionDamaged.store(false,std::memory_order_relaxed);
         for (auto& opacity : g_opacity) opacity.store(1,std::memory_order_relaxed);
     }
+    bool EnsureNativeHudAdapter()
+    {
+        if (g_nativeHudReady.load(std::memory_order_acquire))
+        {
+            if (NativeHud::Runtime::Capabilities() != NativeHud::kAllCapabilities)
+                NativeHud::Runtime::SetAdapterCapabilities(NativeHud::kAllCapabilities);
+            return true;
+        }
+        if (!IsCompatibleGameVersion())
+        {
+            NativeHud::Runtime::SetAdapterCapabilities(0);
+            return false;
+        }
+        HookEngine::FrameThreadSitesScope frameSites;
+        if (!InstallStatusSlot() || !InstallMeters())
+        {
+            NativeHud::Runtime::SetAdapterCapabilities(0);
+            return false;
+        }
+        g_nativeHudReady.store(true, std::memory_order_release);
+        NativeHud::Runtime::SetAdapterCapabilities(NativeHud::kAllCapabilities);
+        Log(L"[NATIVEHUD] Hull/ammo meter layout adapter qualified (capabilities=0x%X)\n", NativeHud::kAllCapabilities);
+        return true;
+    }
+
+    bool RegisterStatusRenderOverride(StatusRenderOverride callback)
+    {
+        if (!callback || !IsCompatibleGameVersion()) return false;
+        HookEngine::FrameThreadSitesScope frameSites;
+        if (!InstallStatusSlot()) return false;
+        g_statusRenderOverride.store(callback, std::memory_order_release);
+        return true;
+    }
+
+    bool NativeHudMeterVisible(Group group) noexcept
+    {
+        const auto* plan = ActiveNativePlan(group);
+        return !plan || plan->visible;
+    }
+
+    bool NativeHudMeterTargetRect(Group group, int& x, int& y, int& w, int& h) noexcept
+    {
+        const auto* plan = ActiveNativePlan(group);
+        if (!plan || !plan->visible || SameRect(plan->source, plan->target)) return false;
+        x = plan->target.x;
+        y = plan->target.y;
+        w = plan->target.w;
+        h = plan->target.h;
+        return true;
+    }
+
+    bool TransformNativeHudLabel(Group group, int& x, int& y, int& w, int& h, uint32_t& flags) noexcept
+    {
+        const auto* plan = ActiveNativePlan(group);
+        if (!plan) return true;
+        if (!plan->visible) return false;
+        if (SameRect(plan->source, plan->target)) return true;
+        double vx = x;
+        double vy = y;
+        if (flags & 0x10000u) vx -= (w >> 1);
+        else if (flags & 0x20000u) vx -= w;
+        if (flags & 0x40000u) vy -= (h >> 1);
+        else if (flags & 0x80000u) vy -= h;
+        NativeHud::Sprite mapped{};
+        if (plan->MapSprite({vx, vy, static_cast<double>(w), static_cast<double>(h)}, mapped))
+        {
+            x = static_cast<int>(std::lround(mapped.x));
+            y = static_cast<int>(std::lround(mapped.y));
+            w = (std::max)(1, static_cast<int>(std::lround(mapped.w)));
+            h = (std::max)(1, static_cast<int>(std::lround(mapped.h)));
+            flags &= ~(0x10000u | 0x20000u | 0x40000u | 0x80000u);
+        }
+        return true;
+    }
+
+    bool BeginNativeHudFill(Group group, void* buffer, int& x, int& y, int& w, int& h,
+                            int savedPane[4], bool& paneModified) noexcept
+    {
+        paneModified = false;
+        const auto* plan = ActiveNativePlan(group);
+        if (!plan) return true;
+        if (!plan->visible) return false;
+        if (SameRect(plan->source, plan->target)) return true;
+        if (!buffer) return false;
+        auto* pane = reinterpret_cast<int*>(static_cast<uint8_t*>(buffer) + 8);
+        std::memcpy(savedPane, pane, sizeof(int) * 4);
+        const NativeHud::Clip clip{pane[0], pane[1], pane[2], pane[3]};
+        NativeHud::Clip mappedClip{};
+        if (!plan->MapClip(clip, mappedClip)) return false;
+        if (mappedClip.left > mappedClip.right || mappedClip.top > mappedClip.bottom) return false;
+        NativeHud::Sprite mappedSprite{};
+        const NativeHud::Sprite sourceSprite{
+            static_cast<double>(clip.left + x),
+            static_cast<double>(clip.top + y),
+            static_cast<double>(w),
+            static_cast<double>(h),
+        };
+        if (!plan->MapSprite(sourceSprite, mappedSprite)) return false;
+        pane[0] = mappedClip.left;
+        pane[1] = mappedClip.top;
+        pane[2] = mappedClip.right;
+        pane[3] = mappedClip.bottom;
+        paneModified = true;
+        x = static_cast<int>(std::lround(mappedSprite.x)) - mappedClip.left;
+        y = static_cast<int>(std::lround(mappedSprite.y)) - mappedClip.top;
+        w = (std::max)(1, static_cast<int>(std::lround(mappedSprite.w)));
+        h = (std::max)(1, static_cast<int>(std::lround(mappedSprite.h)));
+        return true;
+    }
+
+    void EndNativeHudFill(void* buffer, const int savedPane[4], bool paneModified) noexcept
+    {
+        if (!paneModified || !buffer) return;
+        std::memcpy(static_cast<uint8_t*>(buffer) + 8, savedPane, sizeof(int) * 4);
+    }
+
     bool ReloadConfig()
     {
         // The HUD sites run on the frame thread only.
         HookEngine::FrameThreadSitesScope frameSites;
+        EnsureNativeHudAdapter();
         Settings settings;
         const char* prefixes[] = {"WeaponList", "ScrapHud", "PilotHud", "CommandHud", "HullHud", "AmmoHud", "RadarHud"};
         for (size_t i = 0; i < kGroups; ++i)

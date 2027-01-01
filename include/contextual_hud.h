@@ -85,4 +85,19 @@ namespace BZROpenShim::ContextualHud
     // the native damage call; it only reads, and returns at once when off.
     bool WantsProductionDamage() noexcept;
     void NoteDamage(const void* victim) noexcept;
+
+    // Shared owner of the StatusDisplay render slot (LegacyHudStatusRenderSlot)
+    // and the NativeHud hull/ammo layout adapter. Installing the adapter binds
+    // and qualifies the released meter draw sites and publishes
+    // NativeHud::kAllCapabilities; Legacy 1.5 HUD registers its status override
+    // here instead of overwriting the vtable slot directly.
+    using StatusRenderOverride = void(__fastcall*)(void* statusDisplay, void*);
+    bool EnsureNativeHudAdapter();
+    bool RegisterStatusRenderOverride(StatusRenderOverride callback);
+    bool NativeHudMeterVisible(Group group) noexcept;
+    bool NativeHudMeterTargetRect(Group group, int& x, int& y, int& w, int& h) noexcept;
+    bool TransformNativeHudLabel(Group group, int& x, int& y, int& w, int& h, uint32_t& flags) noexcept;
+    bool BeginNativeHudFill(Group group, void* buffer, int& x, int& y, int& w, int& h,
+                            int savedPane[4], bool& paneModified) noexcept;
+    void EndNativeHudFill(void* buffer, const int savedPane[4], bool paneModified) noexcept;
 }
