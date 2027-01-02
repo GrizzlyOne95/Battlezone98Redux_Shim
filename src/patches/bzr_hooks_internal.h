@@ -357,6 +357,7 @@ namespace BZROpenShim
         using FnOgreCreateBillboardSet = void*(__thiscall*)(void*, uint32_t);
         using FnOgreCreateChildSceneNode = void*(__thiscall*)(void*, const OgreVector3&, const OgreQuaternion&);
         using FnOgreCreateEntity = void*(__thiscall*)(void*, const std::string&);
+        using FnOgreCreateEntityInGroup = void*(__thiscall*)(void*, const std::string&, const std::string&, const std::string&);
         using FnOgreCreateManualObject = void*(__thiscall*)(void*);
         using FnOgreGetResourceGroupManager = void*(__cdecl*)();
         using FnOgreResourceGroupExists = bool(__thiscall*)(void*, const std::string&);
