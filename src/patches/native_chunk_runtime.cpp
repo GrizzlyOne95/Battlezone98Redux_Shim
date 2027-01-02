@@ -7,6 +7,7 @@
 #include "shim_log.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -815,6 +816,10 @@ bool prepareGibsSafe(const std::string &meshName, const std::string &group,
 // a model that is too small or too sparse, so later deaths and later
 // sessions only read and hash the resources.
 std::map<std::string, GibModelEntry> fractureModels;
+// Hash of a model's mesh and skeleton bytes, by mesh and group, for the
+// mission. FracturePerPart looks up one cache folder per part, and reading and
+// hashing a whole model for each took 4 to 20 ms on the main thread.
+std::map<std::string, uint64_t> fractureSourceHashes;
 // A model cut with shed parts left out is its own entry: base name, then the
 // exclude key. No excludes keeps the plain base name. A one-part cut
 // (FracturePerPart) appends "|in=" and its include key; none keeps the key
@@ -937,6 +942,44 @@ bool fractureCutRunning(DWORD waitMs = 0)
         failedFractureCuts.insert(job->directory.string());
     return false;
 }
+// Opens and reads piece files once before the main thread loads them. The
+// first open of a file waits for the virus scanner (about 5 ms each on
+// Windows Defender), a later one takes 0.04 ms, and a model has dozens of
+// pieces. One batch at a time; the handle is guarded by gibModelsMutex and the
+// thread owns its list. Only unload and exit wait for it, after asking it to stop.
+HANDLE pieceWarmThread = nullptr;
+std::atomic<bool> pieceWarmStop{false};
+unsigned __stdcall pieceWarmProc(void *param)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    const std::unique_ptr<std::vector<std::wstring>> paths(static_cast<std::vector<std::wstring> *>(param));
+    for (const std::wstring &path : *paths)
+    {
+        if (pieceWarmStop.load(std::memory_order_relaxed))
+            break;
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                        nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            continue;
+        char block[16384];
+        DWORD got = 0;
+        while (ReadFile(file, block, sizeof(block), &got, nullptr) && got)
+        {
+        }
+        CloseHandle(file);
+    }
+    return 0;
+}
+bool pieceWarmRunning(DWORD waitMs = 0)
+{
+    if (!pieceWarmThread)
+        return false;
+    if (WaitForSingleObject(pieceWarmThread, waitMs) == WAIT_TIMEOUT)
+        return true;
+    CloseHandle(pieceWarmThread);
+    pieceWarmThread = nullptr;
+    return false;
+}
 // Moves job to the thread. False, with job untouched, when no thread could be
 // started. The caller has checked that no cut is running.
 bool startFractureCut(FractureCutJob &job)
@@ -990,24 +1033,42 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     static auto singleton = ResolveOgreProc<Singleton>("?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
     void *manager = singleton ? singleton() : nullptr;
     std::vector<uint8_t> bytes, skeleton;
-    if (!manager || !readResource(manager, meshName, group, bytes))
+    if (!manager)
         return false;
-    const auto skeletonName = NativeChunks::SkeletonName(bytes);
-    if (!skeletonName.empty() && !readResource(manager, skeletonName, group, skeleton))
-    {
-        LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=skeleton unreadable\n", meshName.c_str());
-        return false;
-    }
+    const auto readSource = [&] {
+        if (!readResource(manager, meshName, group, bytes))
+            return false;
+        const auto skeletonName = NativeChunks::SkeletonName(bytes);
+        if (!skeletonName.empty() && !readResource(manager, skeletonName, group, skeleton))
+        {
+            LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=skeleton unreadable\n",
+                               meshName.c_str());
+            return false;
+        }
+        return true;
+    };
     // Bump kFractureAlgorithmVersion whenever the cutter, caps or FractureOptions
     // defaults change: it is hashed in, so old positive and negative caches miss.
     constexpr uint8_t kFractureAlgorithmVersion = 6; // 3: any skinned hull is one piece (turret models are gated by the caller); 4: cap UVs at one tile per 4 m; 5: split disconnected islands; 6: explicit diffuse byte order
     uint64_t hash = (14695981039346656037ull ^ kFractureAlgorithmVersion) * 1099511628211ull;
-    for (const auto *source : {&bytes, &skeleton})
-        for (uint8_t c : *source)
-        {
-            hash ^= c;
-            hash *= 1099511628211ull;
-        }
+    const std::string sourceKey = meshName + '|' + group;
+    const auto knownSource = fractureSourceHashes.find(sourceKey);
+    if (knownSource != fractureSourceHashes.end())
+    {
+        hash = knownSource->second; // bytes are only read below if a cut needs them
+    }
+    else
+    {
+        if (!readSource())
+            return false;
+        for (const auto *source : {&bytes, &skeleton})
+            for (uint8_t c : *source)
+            {
+                hash ^= c;
+                hash *= 1099511628211ull;
+            }
+        fractureSourceHashes[sourceKey] = hash;
+    }
     // The exclude set after a separator; none leaves the hash as it always was.
     if (!excludeKey.empty())
     {
@@ -1069,6 +1130,8 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     }
     else
     {
+        if (bytes.empty() && !readSource())
+            return false;
         FractureCutJob job{meshName, directory, std::move(bytes), std::move(skeleton), excludeBones, includeBones};
         // Cut once already this session without leaving a cache (out of memory
         // or a failed write): do not queue it again this mission. Not a
@@ -1244,11 +1307,62 @@ bool IsFractureCutRunning(uint32_t waitMs)
         return false; // out of memory while releasing a finished cut
     }
 }
+// None of these may throw: the prewarm tick calls the first two from the
+// game's own simulate call, and exit calls the last.
+bool IsChunkPieceWarmRunning()
+{
+    try
+    {
+        std::lock_guard<std::mutex> lock(gibModelsMutex);
+        return pieceWarmRunning();
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+void StopChunkPieceWarm(uint32_t waitMs)
+{
+    pieceWarmStop = true;
+    try
+    {
+        std::lock_guard<std::mutex> lock(gibModelsMutex);
+        pieceWarmRunning(waitMs);
+    }
+    catch (...)
+    {
+    }
+}
+bool StartChunkPieceWarm(const std::vector<std::string> &resources)
+{
+    try
+    {
+        std::lock_guard<std::mutex> lock(gibModelsMutex);
+        if (resources.empty() || pieceWarmStop || pieceWarmRunning())
+            return false;
+        const auto root = GetNativeChunkCacheDirectory();
+        auto paths = std::make_unique<std::vector<std::wstring>>();
+        paths->reserve(resources.size());
+        for (const std::string &resource : resources)
+            paths->push_back((root / resource).wstring());
+        const uintptr_t thread = _beginthreadex(nullptr, 0, pieceWarmProc, paths.get(), 0, nullptr);
+        if (!thread)
+            return false;
+        paths.release(); // the thread's now
+        pieceWarmThread = reinterpret_cast<HANDLE>(thread);
+        return true;
+    }
+    catch (...)
+    {
+        return false; // out of memory or an unusable path: the pieces load directly
+    }
+}
 void ResetSkinnedGibPayloads()
 {
     std::lock_guard<std::mutex> lock(gibModelsMutex);
     gibModels.clear();
     fractureModels.clear();
+    fractureSourceHashes.clear();
     failedFractureCuts.clear();
 }
 } // namespace BZROpenShim::Hooks

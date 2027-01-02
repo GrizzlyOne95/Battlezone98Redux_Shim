@@ -787,6 +787,7 @@ namespace
             OdfUnusedLabels::FlushOdfUnusedLabelDiag("game exit");
             // A cut killed while it holds a CRT lock could hang the exit.
             Hooks::IsFractureCutRunning(3000);
+            Hooks::StopChunkPieceWarm(3000);
             ShutdownD3D11BufferRestore();
             ShutdownBzrNetInstrumentation();
             ShutdownNetworkOptimizer();
