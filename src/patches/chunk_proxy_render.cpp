@@ -1105,12 +1105,41 @@ namespace BZROpenShim
             }
         }
 
+        static std::atomic<uint64_t> g_ChunkProxyEntityNameSeq{ 0 };
+
+        static FnOgreCreateEntityInGroup ResolveChunkCreateEntityInGroup()
+        {
+            static FnOgreCreateEntityInGroup fn =
+                ResolveOgreProc<FnOgreCreateEntityInGroup>(
+                    "?createEntity@SceneManager@Ogre@@UAEPAVEntity@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@00@Z");
+            return fn;
+        }
+
+        // Creates an Ogre::Entity for a shim-owned mesh. When usePayloadGroup
+        // is true, passes the explicit OpenShimChunkPayloads group (created
+        // with inGlobalPool=false) so a mod's mesh of the same filename in
+        // Modable (e.g. a large chunk1.mesh) cannot shadow OpenShim's payload
+        // (#1975). Callers that intentionally load stock engine meshes
+        // (CreateShimOwnedStockMeshObject) pass false to keep autodetection.
         static void* CreateChunkMeshProxyEntity(
             void* sceneManager,
             FnOgreCreateEntity createEntity,
-            const char* meshName)
+            FnOgreCreateEntityInGroup createEntityInGroup,
+            const char* meshName,
+            bool usePayloadGroup)
         {
-            if (!sceneManager || !createEntity || !meshName || !*meshName)
+            if (!sceneManager || !meshName || !*meshName)
+                return nullptr;
+
+            if (usePayloadGroup && createEntityInGroup)
+            {
+                const uint64_t seq = g_ChunkProxyEntityNameSeq.fetch_add(1, std::memory_order_relaxed) + 1;
+                const std::string entityName = "OpenShimChunkEntity_" + std::to_string(seq);
+                const std::string groupName = kChunkPayloadResourceRootName;
+                return createEntityInGroup(sceneManager, entityName, std::string(meshName), groupName);
+            }
+
+            if (!createEntity)
                 return nullptr;
 
             return createEntity(sceneManager, std::string(meshName));
@@ -1121,15 +1150,19 @@ namespace BZROpenShim
             void* sceneManager,
             FnOgreCreateChildSceneNode createChildSceneNode,
             FnOgreCreateEntity createEntity,
+            FnOgreCreateEntityInGroup createEntityInGroup,
             FnOgreAttachObject attachObject,
             FnOgreSetVisible setVisible,
             const char* meshName,
+            bool usePayloadGroup,
             void*& outSceneNode,
             void*& outEntity)
         {
             outSceneNode = nullptr;
             outEntity = nullptr;
-            if (!rootNode || !sceneManager || !createChildSceneNode || !createEntity || !attachObject || !setVisible)
+            if (!rootNode || !sceneManager || !createChildSceneNode ||
+                (!createEntity && !(usePayloadGroup && createEntityInGroup)) ||
+                !attachObject || !setVisible)
                 return false;
 
             const OgreVector3 zeroPos = { 0.0f, kChunkProxyHiddenY, 0.0f };
@@ -1146,7 +1179,8 @@ namespace BZROpenShim
                     outSceneNode = createChildSceneNode(rootNode, zeroPos, identity);
                     if (outSceneNode)
                     {
-                        outEntity = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
+                        outEntity = CreateChunkMeshProxyEntity(
+                            sceneManager, createEntity, createEntityInGroup, meshName, usePayloadGroup);
                         if (outEntity)
                         {
                             attachObject(outSceneNode, outEntity);
@@ -1426,12 +1460,13 @@ namespace BZROpenShim
                 ResolveOgreProc<FnOgreCreateChildSceneNode>("?createChildSceneNode@SceneNode@Ogre@@UAEPAV12@ABVVector3@2@ABVQuaternion@2@@Z");
             static FnOgreCreateEntity createEntity =
                 ResolveOgreProc<FnOgreCreateEntity>("?createEntity@SceneManager@Ogre@@UAEPAVEntity@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            const FnOgreCreateEntityInGroup createEntityInGroup = ResolveChunkCreateEntityInGroup();
             static FnOgreAttachObject attachObject =
                 ResolveOgreProc<FnOgreAttachObject>("?attachObject@SceneNode@Ogre@@UAEXPAVMovableObject@2@@Z");
             static FnOgreSetVisible setVisible =
                 ResolveOgreProc<FnOgreSetVisible>("?setVisible@MovableObject@Ogre@@UAEX_N@Z");
 
-            if (!getRootSceneNode || !createChildSceneNode || !createEntity || !attachObject || !setVisible)
+            if (!getRootSceneNode || !createChildSceneNode || (!createEntity && !createEntityInGroup) || !attachObject || !setVisible)
             {
                 if (!g_ChunkMeshProxyFailureLogged)
                 {
@@ -1481,9 +1516,11 @@ namespace BZROpenShim
                     sceneManager,
                     createChildSceneNode,
                     createEntity,
+                    createEntityInGroup,
                     attachObject,
                     setVisible,
                     meshName,
+                    true,
                     sceneNode,
                     entity))
             {
@@ -2336,11 +2373,14 @@ namespace BZROpenShim
                 ResolveOgreProc<FnOgreCreateChildSceneNode>("?createChildSceneNode@SceneNode@Ogre@@UAEPAV12@ABVVector3@2@ABVQuaternion@2@@Z");
             static FnOgreCreateEntity createEntity =
                 ResolveOgreProc<FnOgreCreateEntity>("?createEntity@SceneManager@Ogre@@UAEPAVEntity@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            const FnOgreCreateEntityInGroup createEntityInGroup = ResolveChunkCreateEntityInGroup();
             static FnOgreAttachObject attachObject =
                 ResolveOgreProc<FnOgreAttachObject>("?attachObject@SceneNode@Ogre@@UAEXPAVMovableObject@2@@Z");
             static FnOgreSetVisible setVisible =
                 ResolveOgreProc<FnOgreSetVisible>("?setVisible@MovableObject@Ogre@@UAEX_N@Z");
-            if (!getRootSceneNode || !createChildSceneNode || !createEntity || !attachObject || !setVisible)
+            if (!getRootSceneNode || !createChildSceneNode ||
+                (!createEntity && !(needPayloadGroup && createEntityInGroup)) ||
+                !attachObject || !setVisible)
                 return false;
 
             void* const sceneManager = GetOgreSceneManagerRuntime();
@@ -2350,7 +2390,7 @@ namespace BZROpenShim
             if (!rootNode)
                 return false;
             if (!TryCreateChunkMeshProxyObjects(rootNode, sceneManager, createChildSceneNode, createEntity,
-                    attachObject, setVisible, meshName, outNode, outEntity))
+                    createEntityInGroup, attachObject, setVisible, meshName, needPayloadGroup, outNode, outEntity))
             {
                 // A node without its entity stays attached and hidden-empty;
                 // Ogre owns it until scene teardown, exactly as for proxies.
@@ -2383,6 +2423,7 @@ namespace BZROpenShim
             const char* meshName,
             FnOgreDestroyEntityPtr destroyEntity,
             FnOgreCreateEntity createEntity,
+            FnOgreCreateEntityInGroup createEntityInGroup,
             FnOgreAttachObject attachObject,
             FnOgreSetVisible setVisible,
             void*& created)
@@ -2393,7 +2434,7 @@ namespace BZROpenShim
                 return CatchOgreThrow("replaceShimEntity", [&] {
                     if (old && IsLikelyLiveOgreObject(old))
                         destroyEntity(sceneManager, old);
-                    created = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
+                    created = CreateChunkMeshProxyEntity(sceneManager, createEntity, createEntityInGroup, meshName, true);
                     if (created)
                     {
                         attachObject(node, created);
@@ -2428,11 +2469,13 @@ namespace BZROpenShim
                 ResolveOgreProc<FnOgreDestroyEntityPtr>("?destroyEntity@SceneManager@Ogre@@UAEXPAVEntity@2@@Z");
             static FnOgreCreateEntity createEntity =
                 ResolveOgreProc<FnOgreCreateEntity>("?createEntity@SceneManager@Ogre@@UAEPAVEntity@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            const FnOgreCreateEntityInGroup createEntityInGroup = ResolveChunkCreateEntityInGroup();
             static FnOgreAttachObject attachObject =
                 ResolveOgreProc<FnOgreAttachObject>("?attachObject@SceneNode@Ogre@@UAEXPAVMovableObject@2@@Z");
             static FnOgreSetVisible setVisible =
                 ResolveOgreProc<FnOgreSetVisible>("?setVisible@MovableObject@Ogre@@UAEX_N@Z");
-            if (!sceneManager || !node || !meshName || !*meshName || !destroyEntity || !createEntity ||
+            if (!sceneManager || !node || !meshName || !*meshName || !destroyEntity ||
+                (!createEntity && !createEntityInGroup) ||
                 !attachObject || !setVisible || sceneManager != GetOgreSceneManagerRuntime())
             {
                 return false;
@@ -2440,7 +2483,8 @@ namespace BZROpenShim
 
             void* created = nullptr;
             const bool ok = TryReplaceShimEntitySeh(
-                sceneManager, node, entity, meshName, destroyEntity, createEntity, attachObject, setVisible, created);
+                sceneManager, node, entity, meshName, destroyEntity, createEntity, createEntityInGroup,
+                attachObject, setVisible, created);
             // The old entity is gone (or was never live) either way.
             entity = (ok && created) ? created : nullptr;
             return entity != nullptr;
@@ -2839,6 +2883,7 @@ namespace BZROpenShim
         static bool TryCreateDetachedShimEntitySeh(
             void* sceneManager,
             FnOgreCreateEntity createEntity,
+            FnOgreCreateEntityInGroup createEntityInGroup,
             const char* meshName,
             void*& created)
         {
@@ -2846,7 +2891,7 @@ namespace BZROpenShim
             __try
             {
                 return CatchOgreThrow("prewarmShimEntity", [&] {
-                    created = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
+                    created = CreateChunkMeshProxyEntity(sceneManager, createEntity, createEntityInGroup, meshName, true);
                 });
             }
             __except (OgreCallSehFilter(GetExceptionCode()))
@@ -2867,13 +2912,14 @@ namespace BZROpenShim
                 return false;
             static FnOgreCreateEntity createEntity =
                 ResolveOgreProc<FnOgreCreateEntity>("?createEntity@SceneManager@Ogre@@UAEPAVEntity@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
-            if (!createEntity)
+            const FnOgreCreateEntityInGroup createEntityInGroup = ResolveChunkCreateEntityInGroup();
+            if (!createEntity && !createEntityInGroup)
                 return false;
             void* const sceneManager = GetOgreSceneManagerRuntime();
             if (!sceneManager || !EnsureSkinnedGibResourceLocations())
                 return false;
             void* entity = nullptr;
-            if (!TryCreateDetachedShimEntitySeh(sceneManager, createEntity, meshName, entity) || !entity)
+            if (!TryCreateDetachedShimEntitySeh(sceneManager, createEntity, createEntityInGroup, meshName, entity) || !entity)
                 return false;
             DestroyShimOwnedMeshObject(sceneManager, nullptr, entity);
             return true;
