@@ -63,6 +63,8 @@ namespace BZROpenShim::RenderProfiles
             "openshim_stock_bzterrainbase.import",
             // Neutral teamMap the stock en-high import binds (player paint off).
             "openshim_team_off.dds",
+            // Neutral linear ORM map (AO=1, roughness=0.5, metallic=0) for opt-in PBR (#1976).
+            "openshim_orm_default.dds",
             // Tiling 4-channel pattern textures for player paint patterns.
             "openshim_pattern_camo.dds",
             "openshim_pattern_woodland.dds",

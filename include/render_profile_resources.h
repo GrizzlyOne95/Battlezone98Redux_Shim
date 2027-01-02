@@ -38,7 +38,10 @@ namespace BZROpenShim::RenderProfiles
     //    pairing, until the updater/installer refreshes the set.
     // 8: player paint patterns (teamPatternMap unit, teamPal0..3 uniforms in
     //    OSE_BaseIBLHigh*, openshim_pattern_camo.dds, pilot suit masks).
-    constexpr char kEnhancedResourcesVersion[] = "8";
+    // 9: opt-in per-texel ORM PBR for object materials (#1976: ormMap and
+    //    pbrAlbedoMap units, pbrParams uniform in OSE_BaseIBLHigh*/EN*, neutral
+    //    openshim_orm_default.dds, $pbr/$pbrBaseColor variables in BZBase).
+    constexpr char kEnhancedResourcesVersion[] = "9";
 
     // Repository-relative name of the mandatory resource directory, as laid
     // out under the game install.

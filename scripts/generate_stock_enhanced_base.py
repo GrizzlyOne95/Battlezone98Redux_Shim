@@ -53,6 +53,7 @@ TARGETS = [
         "materials": {"BZBase": "CR_BZBase", "BZBaseCockpit": "CR_BZBaseCockpit"},
         "keep_ibl": True,
         "default_emissive": True,
+        "pbr_orm": True,
     },
     {
         "stock": "BZTerrainBase.material",
@@ -84,6 +85,21 @@ TEAM_UNIT = (
     "\t\t\t\ttexture_alias OpenShimTeamPattern\n"
     "\t\t\t\ttexture openshim_team_off.dds 2d\n"
     "\t\t\t\ttex_address_mode wrap\n"
+    "\t\t\t}"
+)
+
+# Neutral linear ORM (AO=1, roughness=0.5, metallic=0) and optional Enhanced
+# base colour units for opt-in PBR materials (#1976).
+ORM_UNITS = (
+    "\n\n\t\t\ttexture_unit ormMap\n"
+    "\t\t\t{\n"
+    "\t\t\t\ttexture_alias OrmMap\n"
+    "\t\t\t\ttexture openshim_orm_default.dds 2d\n"
+    "\t\t\t}\n\n"
+    "\t\t\ttexture_unit pbrAlbedoMap\n"
+    "\t\t\t{\n"
+    "\t\t\t\ttexture_alias PbrAlbedoMap\n"
+    "\t\t\t\ttexture white.png\n"
     "\t\t\t}"
 )
 
@@ -178,6 +194,64 @@ def add_team_unit(technique):
     return technique[:pos + 1] + TEAM_UNIT + technique[pos + 1:]
 
 
+def add_pbr_orm_support(technique):
+    """Wire pbrParams + ormMap/pbrAlbedoMap into Enhanced High/Medium/Low passes (#1976)."""
+    m = re.search(
+        r"(fragment_program_ref\s+OSE_Base(?:IBLHigh|ENHigh|ENMedium|ENLow)(?:NoShadow|Shadow|PSSM)_fragment\s*\{)([^}]*)(\})",
+        technique,
+    )
+    if not m:
+        return technique
+    inner = m.group(2)
+    if "pbrParams" not in inner:
+        existing = inner.rstrip(" \t\n")
+        param_line = (existing + "\n" if existing else "\n") + "\t\t\t\tparam_named pbrParams float4 $pbr $pbrBaseColor 0 0\n\t\t\t"
+        technique = technique[:m.start(2)] + param_line + technique[m.end(2):]
+    # Append ormMap + pbrAlbedoMap at the end of the pass block so they always
+    # sit after every inherited/IBL/team texture unit.
+    pass_m = re.search(r"\bpass\b[^{]*\{", technique)
+    if not pass_m:
+        raise ValueError("Enhanced PBR technique has no pass block")
+    depth = 0
+    pos = technique.index("{", pass_m.start())
+    while True:
+        if technique[pos] == "{":
+            depth += 1
+        elif technique[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        pos += 1
+    # Insert right before the newline + indent preceding the pass closing brace.
+    insert_at = pos
+    while insert_at > 0 and technique[insert_at - 1] in " \t":
+        insert_at -= 1
+    if insert_at > 0 and technique[insert_at - 1] == "\n":
+        insert_at -= 1
+    return technique[:insert_at] + ORM_UNITS + technique[insert_at:]
+
+
+def add_pbr_variables(out, s, e):
+    """Declare default `$pbr` and `$pbrBaseColor` variables in BZBase / BZBaseCockpit."""
+    segment = out[s:e]
+    if re.search(r"^\s*set\s+\$pbr\b", segment, re.M):
+        return out
+    updated, count = re.subn(
+        r'^([ \t]*)set\s+\$glow\b[^\n]*\n',
+        lambda m: (
+            m.group(0)
+            + m.group(1) + 'set $pbr "0"\n'
+            + m.group(1) + 'set $pbrBaseColor "0"\n'
+        ),
+        segment,
+        count=1,
+        flags=re.M,
+    )
+    if count != 1:
+        raise ValueError("material has no `set $glow` line to anchor `$pbr` on")
+    return out[:s] + updated + out[e:]
+
+
 def default_emissive(block):
     """Declare `emissive 1 1 1` on an Enhanced abstract pass.
 
@@ -253,6 +327,8 @@ def generate(target, stock_dir, cr_dir, programs):
                 technique = drop_ibl_units(technique)
             else:
                 technique = add_team_unit(technique)
+            if target.get("pbr_orm"):
+                technique = add_pbr_orm_support(technique)
             used_passes.update(m.group(0) for m in pass_re.finditer(technique))
             technique = pass_re.sub(target["pass_to"] + r"\1", technique)
             techniques.append(technique)
@@ -292,6 +368,9 @@ def generate(target, stock_dir, cr_dir, programs):
             close = out.rindex("}", s, e)
             insert = "\n\t// ---- OpenShim Enhanced (en-*) & Retro (og-*) techniques ----\n\n\t" + joined + "\n"
             out = out[:close] + insert + out[close:]
+        if target.get("pbr_orm"):
+            ns, ne = find_block(out, "material " + material)
+            out = add_pbr_variables(out, ns, ne)
     first_material = min(s for (s, _), _ in spans)
     out = (out[:first_material]
            + "// ---- OpenShim Enhanced & Retro abstract passes ----\n\n"

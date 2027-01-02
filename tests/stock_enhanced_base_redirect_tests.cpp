@@ -113,6 +113,23 @@ void TestPayloadsAreCheckedIn()
                   text.find("CR_TerrainIBL") == std::string::npos &&
                   text.find("CR_Textured") == std::string::npos,
               "no CR program survives");
+        if (!r.terrain)
+        {
+            Check(text.find("set $pbr \"0\"") != std::string::npos, "BZBase defaults $pbr to 0");
+            Check(text.find("set $pbrBaseColor \"0\"") != std::string::npos, "BZBase defaults $pbrBaseColor to 0");
+            Check(text.find("param_named pbrParams float4 $pbr $pbrBaseColor 0 0") != std::string::npos,
+                  "en-* techniques forward pbrParams");
+            Check(text.find("texture_alias OrmMap") != std::string::npos &&
+                      text.find("openshim_orm_default.dds") != std::string::npos,
+                  "en-* techniques bind neutral OrmMap");
+            Check(text.find("texture_alias PbrAlbedoMap") != std::string::npos,
+                  "en-* techniques bind optional PbrAlbedoMap");
+        }
+        else
+        {
+            Check(text.find("texture_alias OrmMap") == std::string::npos,
+                  "terrain import stays free of object OrmMap");
+        }
     }
 }
 

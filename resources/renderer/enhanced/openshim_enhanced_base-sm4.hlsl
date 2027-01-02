@@ -482,6 +482,11 @@ float3 sharpen_normal_map(float3 normalTex)
 static const float OSE_PI = 3.14159265359;
 static const float OSE_PBR_MIN_ROUGHNESS = 0.12;
 static const float OSE_PBR_MAX_ROUGHNESS = 0.92;
+// Opt-in ORM PBR materials (#1976) span a wider roughness range than legacy
+// shininess remapping so polished metal (0.1) and matte paint/rubber (0.9)
+// separate cleanly while staying well clear of GGX singularities.
+static const float OSE_PBR_ORM_MIN_ROUGHNESS = 0.045;
+static const float OSE_PBR_ORM_MAX_ROUGHNESS = 0.95;
 static const float OSE_PBR_SHININESS_SCALE = 1.00;
 static const float OSE_PBR_SPECULAR_ROUGHNESS_INFLUENCE = 0.10;
 static const float OSE_PBR_NORMAL_VARIANCE_SCALE = 0.30;
@@ -553,10 +558,17 @@ static const float OSE_PBR_SPECULAR_COMPENSATION = 1.00;
 #if OSE_LINEAR_LIGHT_ACTIVE
 static const float OSE_IBL_DIFFUSE_INTENSITY = 0.20;
 static const float OSE_IBL_SPECULAR_INTENSITY = 0.25;
+// True PBR metals (metallic=1) have no diffuse term and rely on IBL specular
+// for indirect radiance; 0.25 leaves bare steel/brass too dark in shadow (#1976).
+static const float OSE_PBR_IBL_SPECULAR_INTENSITY = 0.70;
 #else
 static const float OSE_IBL_DIFFUSE_INTENSITY = 0.62;
 static const float OSE_IBL_SPECULAR_INTENSITY = 0.82;
+static const float OSE_PBR_IBL_SPECULAR_INTENSITY = 1.00;
 #endif
+// Boost for the non-IBL hemisphere fallback (Medium/Low LOD) on PBR materials
+// so metallic surfaces match High IBL brightness across the 250/300m LOD switch.
+static const float OSE_PBR_HEMI_SPECULAR_BOOST = 1.35;
 static const float OSE_IBL_LEGACY_AMBIENT_RETAIN = 0.20;
 static const float OSE_IBL_SCENE_TINT_STRENGTH = 0.18;
 // openshim_ibl_neutral_prefilter.dds is authored at 128px with mips 0..7.
@@ -1141,7 +1153,7 @@ float derive_legacy_roughness(float materialShininess, float specularMask)
     return clamp(roughness, OSE_PBR_MIN_ROUGHNESS, OSE_PBR_MAX_ROUGHNESS);
 }
 
-float filter_roughness_from_normal_variance(float3 N, float roughness)
+float filter_roughness_from_normal_variance_range(float3 N, float roughness, float minR, float maxR)
 {
     float3 dNdx = ddx(N);
     float3 dNdy = ddy(N);
@@ -1151,7 +1163,12 @@ float filter_roughness_from_normal_variance(float3 N, float roughness)
     // Combine in squared perceptual-roughness space. This is conservative, stable,
     // and specifically targets sparkling from high-frequency normal variation.
     float filtered = sqrt(max(roughness * roughness + variance, 0.0));
-    return clamp(filtered, OSE_PBR_MIN_ROUGHNESS, OSE_PBR_MAX_ROUGHNESS);
+    return clamp(filtered, minR, maxR);
+}
+
+float filter_roughness_from_normal_variance(float3 N, float roughness)
+{
+    return filter_roughness_from_normal_variance_range(N, roughness, OSE_PBR_MIN_ROUGHNESS, OSE_PBR_MAX_ROUGHNESS);
 }
 
 float distribution_ggx(float NdotH, float roughness)
@@ -1590,6 +1607,100 @@ void base_fragment(
     uniform float4x4 inverseViewMatrix,
 #endif
 
+#if defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING)
+    // Opt-in ORM PBR (#1976): ormMap (linear R=AO, G=roughness, B=metallic) and
+    // optional pbrAlbedoMap (clean sRGB base colour separate from Classic DiffuseMap).
+    // Placed right after every existing texture unit so legacy unit indices stay fixed.
+#if defined(IBL_ENABLED)
+#if defined(PSSM_ENABLED)
+#if defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN)
+    uniform Texture2D ormMap : register(t13),
+    uniform SamplerState ormSam : register(s13),
+    uniform Texture2D pbrAlbedoMap : register(t14),
+    uniform SamplerState pbrAlbedoSam : register(s14),
+#elif (defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED)) || (defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN))
+    uniform Texture2D ormMap : register(t12),
+    uniform SamplerState ormSam : register(s12),
+    uniform Texture2D pbrAlbedoMap : register(t13),
+    uniform SamplerState pbrAlbedoSam : register(s13),
+#elif defined(ACT_MAP_ENABLED) || defined(TEAM_PAINT_ENABLED)
+    uniform Texture2D ormMap : register(t11),
+    uniform SamplerState ormSam : register(s11),
+    uniform Texture2D pbrAlbedoMap : register(t12),
+    uniform SamplerState pbrAlbedoSam : register(s12),
+#else
+    uniform Texture2D ormMap : register(t10),
+    uniform SamplerState ormSam : register(s10),
+    uniform Texture2D pbrAlbedoMap : register(t11),
+    uniform SamplerState pbrAlbedoSam : register(s11),
+#endif
+#elif defined(SHADOWRECEIVER)
+#if defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN)
+    uniform Texture2D ormMap : register(t11),
+    uniform SamplerState ormSam : register(s11),
+    uniform Texture2D pbrAlbedoMap : register(t12),
+    uniform SamplerState pbrAlbedoSam : register(s12),
+#elif (defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED)) || (defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN))
+    uniform Texture2D ormMap : register(t10),
+    uniform SamplerState ormSam : register(s10),
+    uniform Texture2D pbrAlbedoMap : register(t11),
+    uniform SamplerState pbrAlbedoSam : register(s11),
+#elif defined(ACT_MAP_ENABLED) || defined(TEAM_PAINT_ENABLED)
+    uniform Texture2D ormMap : register(t9),
+    uniform SamplerState ormSam : register(s9),
+    uniform Texture2D pbrAlbedoMap : register(t10),
+    uniform SamplerState pbrAlbedoSam : register(s10),
+#else
+    uniform Texture2D ormMap : register(t8),
+    uniform SamplerState ormSam : register(s8),
+    uniform Texture2D pbrAlbedoMap : register(t9),
+    uniform SamplerState pbrAlbedoSam : register(s9),
+#endif
+#else
+#if defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN)
+    uniform Texture2D ormMap : register(t10),
+    uniform SamplerState ormSam : register(s10),
+    uniform Texture2D pbrAlbedoMap : register(t11),
+    uniform SamplerState pbrAlbedoSam : register(s11),
+#elif (defined(ACT_MAP_ENABLED) && defined(TEAM_PAINT_ENABLED)) || (defined(TEAM_PAINT_ENABLED) && defined(OSE_TEAM_PATTERN))
+    uniform Texture2D ormMap : register(t9),
+    uniform SamplerState ormSam : register(s9),
+    uniform Texture2D pbrAlbedoMap : register(t10),
+    uniform SamplerState pbrAlbedoSam : register(s10),
+#elif defined(ACT_MAP_ENABLED) || defined(TEAM_PAINT_ENABLED)
+    uniform Texture2D ormMap : register(t8),
+    uniform SamplerState ormSam : register(s8),
+    uniform Texture2D pbrAlbedoMap : register(t9),
+    uniform SamplerState pbrAlbedoSam : register(s9),
+#else
+    uniform Texture2D ormMap : register(t7),
+    uniform SamplerState ormSam : register(s7),
+    uniform Texture2D pbrAlbedoMap : register(t8),
+    uniform SamplerState pbrAlbedoSam : register(s8),
+#endif
+#endif
+#else
+#if defined(PSSM_ENABLED)
+    uniform Texture2D ormMap : register(t7),
+    uniform SamplerState ormSam : register(s7),
+    uniform Texture2D pbrAlbedoMap : register(t8),
+    uniform SamplerState pbrAlbedoSam : register(s8),
+#elif defined(SHADOWRECEIVER)
+    uniform Texture2D ormMap : register(t5),
+    uniform SamplerState ormSam : register(s5),
+    uniform Texture2D pbrAlbedoMap : register(t6),
+    uniform SamplerState pbrAlbedoSam : register(s6),
+#else
+    uniform Texture2D ormMap : register(t4),
+    uniform SamplerState ormSam : register(s4),
+    uniform Texture2D pbrAlbedoMap : register(t5),
+    uniform SamplerState pbrAlbedoSam : register(s5),
+#endif
+#endif
+    // x > 0.5: enable ORM PBR path; y > 0.5: sample pbrAlbedoMap instead of diffuseMap; z/w = 0.
+    uniform float4 pbrParams,
+#endif
+
     uniform float4 sceneAmbient,
     uniform float4 diffuseColor,
 #if defined(TEAM_PAINT_ENABLED)
@@ -1866,6 +1977,19 @@ void base_fragment(
     float actConvex = 0.0;
     float actExposure = 1.0;
 #endif
+#if defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE)
+    bool pbrActive = (pbrParams.x > 0.5);
+    float3 ormSample = float3(1.0, 0.5, 0.0);
+    [branch] if (pbrActive)
+    {
+        // Linear data texture: R = AO, G = perceptual roughness, B = metallic.
+        ormSample = ormMap.Sample(ormSam, vTexCoord).rgb;
+        float ormAO = lerp(1.0, ormSample.r, OSE_ACT_AO_STRENGTH);
+        bakedAO = min(bakedAO, ormAO);
+        directAO = lerp(1.0, bakedAO, OSE_ACT_DIRECT_AO);
+        actExposure = min(actExposure, lerp(0.3, 1.0, smoothstep(0.3, 0.85, ormSample.r)));
+    }
+#endif
 #if defined(OSE_SSAO_DECLARED)
     // Last-frame screen-space GTAO, bent normal, and sun contact shadow.
     float3 oseBentNormal;
@@ -1910,23 +2034,106 @@ void base_fragment(
     }
 #endif
 
+#if defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE)
+    // Sample base colour ahead of F0 setup when ORM PBR is compiled in so
+    // metallic F0 = lerp(0.04, baseColor, metallic) uses the final painted base
+    // colour. Uniform [branch] ensures legacy materials (pbrParams.x <= 0.5)
+    // execute only diffuseMap.Sample and never fetch pbrAlbedoMap or ormMap;
+    // alpha clip stays after IBL/mip ops.
+    float4 diffuseTex;
+    [branch] if (pbrActive && pbrParams.y > 0.5)
+    {
+        diffuseTex = pbrAlbedoMap.Sample(pbrAlbedoSam, vTexCoord);
+    }
+    else
+    {
+        diffuseTex = diffuseMap.Sample(diffuseSam, vTexCoord);
+    }
+#if OSE_LINEAR_LIGHT_ACTIVE
+    diffuseTex.rgb = srgb_to_linear(diffuseTex.rgb);
+#endif
+    float teamPaintWeight = 0.0;
+#if defined(TEAM_PAINT_ENABLED)
+    if (teamPaint.a > 1.5)
+    {
+        float4 teamMask = teamMap.Sample(teamSam, vTexCoord);
+#if defined(OSE_TEAM_MASK_R)
+        teamPaintWeight = saturate(teamMask.r);
+#else
+        teamPaintWeight = saturate(teamMask.a);
+#endif
+#if defined(OSE_TEAM_PATTERN)
+        float4 patW = (teamPaint.a >= 2.5 && teamPal0.w > 0.0)
+            ? teamPatternMap.Sample(teamPatternSam, vTexCoord * max(teamPal0.w, 0.01))
+            : float4(0.0, 0.0, 0.0, 0.0);
+        diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMask, teamPaint, patW,
+                                        teamPal0, teamPal1, teamPal2, teamPal3);
+#else
+        diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMask, teamPaint);
+#endif
+    }
+#endif
+    float hullMetallic = pbrActive ? saturate(ormSample.b) * (1.0 - teamPaintWeight) : 0.0;
+#endif
+
 #if defined(SPECULARMAP_ENABLED)
-    float3 specularTex = specularMap.Sample(specularSam, vTexCoord).xyz;
-    float specularMask = saturate(luminance_legacy(specularTex));
+    float3 specularTex = float3(0.0, 0.0, 0.0);
+    float specularMask = 0.5;
+#if defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE)
+    float3 surfaceF0 = float3(OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0);
+    [branch] if (pbrActive)
+    {
+        float3 pbrBaseColor = saturate(diffuseTex.rgb * diffuseColor.rgb);
+        surfaceF0 = lerp(float3(OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0),
+                         pbrBaseColor, hullMetallic);
+    }
+    else
+    {
+        specularTex = specularMap.Sample(specularSam, vTexCoord).xyz;
+        specularMask = saturate(luminance_legacy(specularTex));
+        surfaceF0 = legacy_specular_to_f0(specularTex);
+    }
+#else
+    specularTex = specularMap.Sample(specularSam, vTexCoord).xyz;
+    specularMask = saturate(luminance_legacy(specularTex));
 #if defined(ENHANCED_MODE)
     float3 surfaceF0 = legacy_specular_to_f0(specularTex);
 #else
     float3 specularTint = lerp(float3(0.04, 0.04, 0.04), specularTex, specularMask);
 #endif
+#endif
 #elif defined(ENHANCED_MODE)
     float specularMask = 0.5;
     float3 surfaceF0 = float3(OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0, OSE_PBR_DEFAULT_F0);
+#if defined(OSE_PBR_ORM_ENABLED)
+    if (pbrActive)
+    {
+        float3 pbrBaseColor = saturate(diffuseTex.rgb * diffuseColor.rgb);
+        surfaceF0 = lerp(surfaceF0, pbrBaseColor, hullMetallic);
+    }
+#endif
 #endif
 
 #if defined(ENHANCED_MODE)
     surfaceF0 = lerp(surfaceF0, float3(0.02, 0.02, 0.02), snowCover);
     surfaceF0 = lerp(surfaceF0, float3(0.03, 0.03, 0.03), dustCover);
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
+#if defined(OSE_PBR_ORM_ENABLED)
+    float surfaceRoughness = pbrActive
+        ? clamp(ormSample.g, OSE_PBR_ORM_MIN_ROUGHNESS, OSE_PBR_ORM_MAX_ROUGHNESS)
+        : derive_legacy_roughness(materialShininess, specularMask);
+    float wetRoughTarget = pbrActive
+        ? min(surfaceRoughness, max(0.13, surfaceRoughness * 0.48))
+        : max(0.13, surfaceRoughness * 0.48);
+    surfaceRoughness = lerp(surfaceRoughness, wetRoughTarget,
+                            saturate(surfaceState.x * (actExposure + actConcave)));
+    surfaceRoughness = lerp(surfaceRoughness, 0.75, snowCover);
+    surfaceRoughness = lerp(surfaceRoughness, 0.9, dustCover);
+    surfaceRoughness = pbrActive
+        ? filter_roughness_from_normal_variance_range(viewNormal, surfaceRoughness,
+                                                      OSE_PBR_ORM_MIN_ROUGHNESS, OSE_PBR_ORM_MAX_ROUGHNESS)
+        : filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
+#else
     float surfaceRoughness = derive_legacy_roughness(materialShininess, specularMask);
     surfaceRoughness = lerp(surfaceRoughness, max(0.13, surfaceRoughness * 0.48),
                             saturate(surfaceState.x * (actExposure + actConcave)));
@@ -1934,6 +2141,7 @@ void base_fragment(
     surfaceRoughness = lerp(surfaceRoughness, 0.9, dustCover);
     // Apply geometric specular AA to both normal-mapped and vertex-normal surfaces.
     surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
+#endif
 #if OSE_ENHANCED_LOD_TIER > 0
     surfaceRoughness = max(surfaceRoughness, OSE_LOD_MIN_ROUGHNESS);
 #endif
@@ -1957,7 +2165,7 @@ void base_fragment(
     // directional irradiance cubemap becomes the primary ambient source.
     float3 lightResult = sceneAmbient.xyz * OSE_IBL_LEGACY_AMBIENT_RETAIN * bakedAO * oseSsao.x;
 #else
-    float3 lightResult = sceneAmbient.xyz * oseSsao.x;
+    float3 lightResult = sceneAmbient.xyz * bakedAO * oseSsao.x;
 #endif
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float3 specularResult = float3(0.0, 0.0, 0.0);
@@ -2172,9 +2380,14 @@ void base_fragment(
     float3 worldGeoNormal = safe_normalize(mul(inverseViewMatrix, float4(safe_normalize(vViewNormal), 0.0)).xyz);
     float horizonVis = saturate(1.0 + dot(worldReflection, worldGeoNormal));
     horizonVis *= horizonVis;
+    float iblSpecIntensity = OSE_IBL_SPECULAR_INTENSITY;
+#if defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE)
+    if (pbrActive)
+        iblSpecIntensity = OSE_PBR_IBL_SPECULAR_INTENSITY;
+#endif
     specularResult.xyz += prefilteredEnvironment
                         * multiScatterSpec
-                        * OSE_IBL_SPECULAR_INTENSITY * specularAO * horizonVis;
+                        * iblSpecIntensity * specularAO * horizonVis;
 #if OSE_ENHANCED_LOD_TIER == 0
     if (reactiveWater.w > 0.002)
     {
@@ -2198,15 +2411,26 @@ void base_fragment(
     // ambient is reduced to ambient * (1 - envBRDF). lightResult started at
     // sceneAmbient, so subtracting sceneAmbient * envBRDF achieves that.
     float envGloss = roughness_to_env_gloss(surfaceRoughness);
-    float3 envBRDF = bzcc_env_brdf(surfaceF0 * OSE_ENV_F0_SCALE, envGloss, NdotVForFill);
+    float envF0Scale = OSE_ENV_F0_SCALE;
+    float envSpecAO = oseSsao.x;
+    float envHemiBoost = 1.0;
+#if defined(OSE_PBR_ORM_ENABLED)
+    if (pbrActive)
+    {
+        envF0Scale = 1.0;
+        envSpecAO = bakedAO * oseSsao.x;
+        envHemiBoost = OSE_PBR_HEMI_SPECULAR_BOOST;
+    }
+#endif
+    float3 envBRDF = bzcc_env_brdf(surfaceF0 * envF0Scale, envGloss, NdotVForFill);
     float3 fillReflection = mul(inverseViewMatrix, float4(reflect(-eyeDir, viewNormal), 0.0)).xyz;
     float3 skyLinear = saturate(fogColour.xyz);
 #if OSE_LINEAR_LIGHT_ACTIVE
     skyLinear = srgb_to_linear(skyLinear);
 #endif
-    lightResult.xyz -= sceneAmbient.xyz * envBRDF * oseSsao.x;
+    lightResult.xyz = max(lightResult.xyz - sceneAmbient.xyz * envBRDF * oseSsao.x, 0.0);
     specularResult.xyz += hemisphere_environment(
-        safe_normalize(fillReflection).y, skyLinear, sceneAmbient.xyz, envGloss) * envBRDF * oseSsao.x;
+        safe_normalize(fillReflection).y, skyLinear, sceneAmbient.xyz, envGloss) * envBRDF * envSpecAO * envHemiBoost;
 #if OSE_ENHANCED_LOD_TIER == 0
     specularResult.xyz += sceneAmbient.xyz * reactiveWater.w *
         (0.08 + reactiveWater.y * 0.80 + reactiveWater.z * 0.65);
@@ -2217,13 +2441,16 @@ void base_fragment(
 #endif
 #endif
 
+#if !(defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING))
     float4 diffuseTex = diffuseMap.Sample(diffuseSam, vTexCoord);
+#endif
 #if defined(ENHANCED_MODE)
     // Ogre's D3D11 render system has no fixed alpha test, so a pass's
     // `alpha_rejection` threshold is applied here. 0 (no rejection) is off.
     if (alphaRejectValue > 0.0)
         clip(diffuseTex.a * diffuseColor.a - alphaRejectValue);
 #endif
+#if !(defined(OSE_PBR_ORM_ENABLED) && defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING))
 #if OSE_LINEAR_LIGHT_ACTIVE
     // Object diffuse/albedo (t0) is artist-authored COLOR. Decode RGB only;
     // diffuseTex.a is coverage and stays in its numerical space.
@@ -2244,6 +2471,7 @@ void base_fragment(
 #endif
     }
 #endif
+#endif
 #if defined(ENHANCED_MODE)
     float3 snowAlbedo = ose_snow_albedo(surfaceSnow);
 #if !OSE_LINEAR_LIGHT_ACTIVE
@@ -2253,7 +2481,12 @@ void base_fragment(
 #if !OSE_LINEAR_LIGHT_ACTIVE
     dustAlbedo = sqrt(dustAlbedo);
 #endif
-    float3 weathered = ose_dust_blend(diffuseTex.xyz * diffuseColor.xyz, dustAlbedo, dustCover);
+    float3 baseDiffuseAlbedo = diffuseTex.xyz * diffuseColor.xyz;
+#if defined(OSE_PBR_ORM_ENABLED) && !defined(VERTEX_LIGHTING)
+    // Metallic surfaces have no diffuse albedo; snow/dust layered on top remain dielectric.
+    baseDiffuseAlbedo *= (1.0 - hullMetallic);
+#endif
+    float3 weathered = ose_dust_blend(baseDiffuseAlbedo, dustAlbedo, dustCover);
     // Standing water darkens the creases it collects in.
     weathered *= 1.0 - 0.2 * saturate(surfaceState.x) * actConcave;
     oColor.xyz = lightResult.xyz * ose_snow_blend(weathered, snowAlbedo, snowCover);
