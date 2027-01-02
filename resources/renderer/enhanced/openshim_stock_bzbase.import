@@ -2033,7 +2033,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2092,7 +2092,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2117,7 +2117,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2142,7 +2142,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2201,7 +2201,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2226,7 +2226,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2251,7 +2251,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2310,7 +2310,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2335,7 +2335,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2360,7 +2360,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2385,7 +2385,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2410,7 +2410,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2435,7 +2435,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2460,7 +2460,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2485,7 +2485,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2510,7 +2510,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2535,7 +2535,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2560,7 +2560,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2585,7 +2585,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2610,7 +2610,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2635,7 +2635,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2660,7 +2660,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2685,7 +2685,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2710,7 +2710,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2735,7 +2735,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2760,7 +2760,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2785,7 +2785,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -2810,7 +2810,7 @@ material BZBase
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3437,7 +3437,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3495,7 +3495,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3553,7 +3553,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3577,7 +3577,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3601,7 +3601,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3625,7 +3625,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3649,7 +3649,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3673,7 +3673,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}
@@ -3697,7 +3697,7 @@ material BZBaseCockpit
 			texture_unit pbrAlbedoMap
 			{
 				texture_alias PbrAlbedoMap
-				texture white.png
+				texture openshim_orm_default.dds 2d
 			}
 		}
 	}

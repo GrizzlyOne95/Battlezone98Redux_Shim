@@ -99,7 +99,7 @@ ORM_UNITS = (
     "\t\t\ttexture_unit pbrAlbedoMap\n"
     "\t\t\t{\n"
     "\t\t\t\ttexture_alias PbrAlbedoMap\n"
-    "\t\t\t\ttexture white.png\n"
+    "\t\t\t\ttexture openshim_orm_default.dds 2d\n"
     "\t\t\t}"
 )
 

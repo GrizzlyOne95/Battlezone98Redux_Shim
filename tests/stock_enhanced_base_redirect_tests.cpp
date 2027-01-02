@@ -124,6 +124,9 @@ void TestPayloadsAreCheckedIn()
                   "en-* techniques bind neutral OrmMap");
             Check(text.find("texture_alias PbrAlbedoMap") != std::string::npos,
                   "en-* techniques bind optional PbrAlbedoMap");
+            Check(text.find("texture_alias PbrAlbedoMap\n\t\t\t\ttexture white.png") == std::string::npos &&
+                      text.find("texture_alias PbrAlbedoMap\r\n\t\t\t\ttexture white.png") == std::string::npos,
+                  "PbrAlbedoMap must not default to missing stock white.png");
         }
         else
         {
