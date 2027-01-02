@@ -90,6 +90,10 @@ uniform sampler2D emissiveMap;
 uniform vec4 materialEmissive;
 #endif
 #endif
+#if !defined(VERTEX_LIGHTING) && !defined(OG_RETRO_MODE)
+// Accepted quietly on GLSL delegates when BZBase passes pbrParams (DX11 SM4 only).
+uniform vec4 pbrParams;
+#endif
 
 #if defined(SHADOWRECEIVER)
 uniform sampler2D shadowMap1;
@@ -512,7 +516,11 @@ void main()
 	oColor.xyz = mix(oColor.xyz, fogColour.xyz, fogValue);
 
 	// output alpha
+#if !defined(VERTEX_LIGHTING) && !defined(OG_RETRO_MODE)
+	oColor.w = clamp(transparency + pbrParams.z, 0.0, 1.0);
+#else
 	oColor.w = clamp(transparency, 0.0, 1.0);
+#endif
 
 	gl_FragData[0] = vec4(oColor);
 

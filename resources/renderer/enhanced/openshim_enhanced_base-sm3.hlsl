@@ -318,6 +318,10 @@ void base_fragment(
 	uniform float4 fogColour,
 	uniform float4 fogParams,
 	uniform float transparency,
+#if !defined(VERTEX_LIGHTING) && !defined(OG_RETRO_MODE)
+	// Accepted quietly on SM3/DX9 delegates when BZBase passes pbrParams (DX11 SM4 only).
+	uniform float4 pbrParams,
+#endif
 
 #if defined (VERTEX_LIGHTING)
 	in float3 vLightResult : COLOR0,
@@ -608,7 +612,11 @@ void base_fragment(
 
 	// output alpha
 	//oColor.a = diffuseTex.a;
+#if !defined(VERTEX_LIGHTING) && !defined(OG_RETRO_MODE)
+	oColor.a = saturate(transparency + pbrParams.z);
+#else
 	oColor.a = saturate(transparency);
+#endif
 
 #if defined(LOGDEPTH_ENABLE)
 	// logarithmic depth

@@ -2732,10 +2732,11 @@ fragment_program OSE_BaseENHighNoShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
         param_named_auto inverseViewMatrix inverse_view_matrix
@@ -2771,10 +2772,11 @@ fragment_program OSE_BaseENHighShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
         param_named_auto inverseViewMatrix inverse_view_matrix
@@ -2810,10 +2812,11 @@ fragment_program OSE_BaseENHighPSSM_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
         param_named_auto inverseViewMatrix inverse_view_matrix
@@ -2941,6 +2944,7 @@ fragment_program OSE_BaseENLowNoShadow_fragment unified
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -2965,6 +2969,7 @@ fragment_program OSE_BaseENLowShadow_fragment unified
 		param_named_auto fogParams fog_params
 		param_named_auto invShadowMapSize1 inverse_texture_size 4
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -2992,6 +2997,7 @@ fragment_program OSE_BaseENLowPSSM_fragment unified
 		param_named_auto invShadowMapSize3 inverse_texture_size 6
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3016,6 +3022,7 @@ fragment_program OSE_BaseENMediumNoShadow_fragment unified
 		param_named_auto fogParams fog_params
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3041,6 +3048,7 @@ fragment_program OSE_BaseENMediumShadow_fragment unified
 		param_named_auto invShadowMapSize1 inverse_texture_size 4
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3069,6 +3077,7 @@ fragment_program OSE_BaseENMediumPSSM_fragment unified
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3094,6 +3103,7 @@ fragment_program OSE_BaseENHighNoShadow_fragment unified
 		param_named_auto fogParams fog_params
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3120,6 +3130,7 @@ fragment_program OSE_BaseENHighShadow_fragment unified
 		param_named_auto invShadowMapSize1 inverse_texture_size 4
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3149,6 +3160,7 @@ fragment_program OSE_BaseENHighPSSM_fragment unified
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3174,10 +3186,11 @@ fragment_program OSE_BaseENMediumNoShadow_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=8,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1
+	preprocessor_defines MAX_LIGHTS=8,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3214,10 +3227,11 @@ fragment_program OSE_BaseENMediumShadow_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1
+	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3254,10 +3268,11 @@ fragment_program OSE_BaseENMediumPSSM_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1
+	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3294,10 +3309,11 @@ fragment_program OSE_BaseENLowNoShadow_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=1,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2
+	preprocessor_defines MAX_LIGHTS=1,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3334,10 +3350,11 @@ fragment_program OSE_BaseENLowShadow_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2
+	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3374,10 +3391,11 @@ fragment_program OSE_BaseENLowPSSM_fragmentHLSL4 hlsl
 	target ps_4_0
 	entry_point base_fragment
 
-	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2
+	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=2,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_LOD_TIER=2,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto materialEmissive surface_emissive_colour
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3425,10 +3443,11 @@ fragment_program OSE_BaseIBLHighNoShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto inverseViewMatrix inverse_view_matrix
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3469,10 +3488,11 @@ fragment_program OSE_BaseIBLHighShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto inverseViewMatrix inverse_view_matrix
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3513,10 +3533,11 @@ fragment_program OSE_BaseIBLHighPSSM_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1,OSE_PBR_ORM_ENABLED=1
 
     default_params
     {
+        param_named pbrParams float4 0 0 0 0
         param_named_auto inverseViewMatrix inverse_view_matrix
         param_named_auto surfaceViewToLocal inverse_worldview_matrix
         param_named_auto alphaRejectValue surface_alpha_rejection_value
@@ -3574,6 +3595,7 @@ fragment_program OSE_BaseIBLHighNoShadow_fragment unified
 		param_named_auto fogParams fog_params
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3600,6 +3622,7 @@ fragment_program OSE_BaseIBLHighShadow_fragment unified
 		param_named_auto invShadowMapSize1 inverse_texture_size 4
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
 
@@ -3629,5 +3652,6 @@ fragment_program OSE_BaseIBLHighPSSM_fragment unified
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named_auto lightCount light_count
 		param_named transparency float 0.0
+		param_named pbrParams float4 0 0 0 0
 	}
 }
