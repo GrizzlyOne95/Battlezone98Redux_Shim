@@ -123,6 +123,9 @@ namespace BZROpenShim
         bool g_AiGateInstalled = false;
         bool g_ScriptBypassInstalled = false;
         bool g_SwapInstalled = false;
+        bool g_ApcNullGuardAttempted = false;
+        bool g_ApcNullGuardInstalled = false;
+        bool g_ApcNullSoldierLogged = false;
         bool g_TrickleBound = false;
         bool g_ArmoryHooked = false;
         bool g_AnimHooked = false;
@@ -953,13 +956,67 @@ namespace BZROpenShim
             return cls;
         }
 
-        // Replaces the three production GameObjectClass::Build calls. Same
-        // contract as the callee: ecx = class, then transform, team,
+        // Replaces the two Producer::FinishBuild GameObjectClass::Build calls.
+        // Same contract as the callee: ecx = class, then transform, team,
         // independent, sequence, existing on the stack, callee pops 0x14.
+        // Producer::FinishBuild dereferences both `cls` before the call and
+        // the returned GameObject* unchecked after it, so this thunk only
+        // performs the upgrade swap and stays separate from the APC null guard.
         void* __fastcall BuildSwapThunk(void* cls, void* /*edx*/, void* transform, int team,
                                         int independent, int sequence, void* existing)
         {
             return g_Build(SwapClass(cls, team), transform, team, independent, sequence, existing);
+        }
+
+        // Replaces APC::Simulate's GameObjectClass::Build call for soldier
+        // deploy (TechBuildApcSoldierCall, 0x004707B7). Same __thiscall
+        // contract as GameObjectClass::Build (callee pops 0x14).
+        // When an APC's soldierType ODF is missing or failed to load, the
+        // engine stores null at APCClass+0x5F8 and calls Build with ecx=0,
+        // crashing at 0x004E11B7 (#1982). APC::Simulate checks the return
+        // value for null (0x004707C2) and still decrements the onboard soldier
+        // count (+0x300), so returning null safely skips the broken drop
+        // without infinite retries. Runs even when techbuilding swap is off.
+        void* __fastcall ApcSoldierBuildThunk(void* cls, void* /*edx*/, void* transform, int team,
+                                              int independent, int sequence, void* existing)
+        {
+            if (!cls)
+            {
+                if (!g_ApcNullSoldierLogged)
+                {
+                    g_ApcNullSoldierLogged = true;
+                    LogShimA(LogLevel::Warn, kComponent,
+                        "APC soldier deploy skipped: soldierType class is null (team=%d; missing or broken soldierType ODF)",
+                        team);
+                }
+                return nullptr;
+            }
+            return g_Build(SwapClass(cls, team), transform, team, independent, sequence, existing);
+        }
+
+        bool InstallApcSoldierNullGuard()
+        {
+            if (g_ApcNullGuardInstalled)
+                return true;
+            if (g_ApcNullGuardAttempted)
+                return false;
+            g_ApcNullGuardAttempted = true;
+            uint32_t build = 0, apcCall = 0;
+            const HookEngine::EngineRow apcRows[] = {
+                { "GameObjectClassBuild", &build },
+                { "TechBuildApcSoldierCall", &apcCall },
+            };
+            if (!HookEngine::BindEngineRows("APC soldier null guard", apcRows))
+                return false;
+            g_Build = reinterpret_cast<FnBuild>(static_cast<uintptr_t>(build));
+            const uintptr_t apcThunk = reinterpret_cast<uintptr_t>(&ApcSoldierBuildThunk);
+            g_ApcNullGuardInstalled = Hooks::RedirectCallTarget(apcCall + 6, build, apcThunk);
+            if (g_ApcNullGuardInstalled)
+            {
+                LogShimA(LogLevel::Info, kComponent,
+                    "installed APC null soldierType guard at 0x%08X", static_cast<unsigned>(apcCall + 6));
+            }
+            return g_ApcNullGuardInstalled;
         }
 
         // --- install helpers ---------------------------------------------------
@@ -1132,24 +1189,25 @@ namespace BZROpenShim
                                           reinterpret_cast<void* volatile*>(&g_OriginalLuaBuildAt));
             }
 
-            uint32_t build = 0, structureCall = 0, unitCall = 0, apcCall = 0;
+            uint32_t build = 0, structureCall = 0, unitCall = 0;
             const HookEngine::EngineRow swapRows[] = {
                 { "GameObjectClassBuild", &build },
                 { "TechBuildFinishBuildStructureCall", &structureCall },
                 { "TechBuildFinishBuildUnitCall", &unitCall },
-                { "TechBuildApcSoldierCall", &apcCall },
             };
-            if (g_FindClass && g_AiTeamsBound && HookEngine::BindEngineRows("TechBuilding production swap", swapRows))
+            if (g_FindClass && g_AiTeamsBound && g_ApcNullGuardInstalled &&
+                HookEngine::BindEngineRows("TechBuilding production swap", swapRows))
             {
                 g_Build = reinterpret_cast<FnBuild>(static_cast<uintptr_t>(build));
                 const uintptr_t thunk = reinterpret_cast<uintptr_t>(&BuildSwapThunk);
                 // Each row ends in the 5-byte call; patch the call, in order,
                 // and stop at the first failure (SwapClass checks g_SwapInstalled,
-                // so the patched ones only forward).
+                // so the patched ones only forward). TechBuildApcSoldierCall is
+                // already redirected to ApcSoldierBuildThunk by
+                // InstallApcSoldierNullGuard().
                 g_SwapInstalled =
                     Hooks::RedirectCallTarget(structureCall + 12, build, thunk) &&
-                    Hooks::RedirectCallTarget(unitCall + 12, build, thunk) &&
-                    Hooks::RedirectCallTarget(apcCall + 6, build, thunk);
+                    Hooks::RedirectCallTarget(unitCall + 12, build, thunk);
             }
         }
     }
@@ -1308,6 +1366,7 @@ namespace BZROpenShim
         g_ScriptOrders.clear();
         g_MenuDecisions.clear();
         g_SwapClasses.clear();
+        g_ApcNullSoldierLogged = false;
     }
 
     bool SetTechBuildingNetworkEnabled(bool enabled)
@@ -1320,6 +1379,12 @@ namespace BZROpenShim
 
     void InstallTechBuildingSupportIfPossible()
     {
+        if ((g_Installed || g_InstallAttempted) &&
+            (g_ApcNullGuardInstalled || g_ApcNullGuardAttempted))
+            return;
+        // Always guard APC::Simulate against a null soldierType class (#1982),
+        // even when techbuilding itself is disabled or fails to install.
+        InstallApcSoldierNullGuard();
         if (g_Installed || g_InstallAttempted)
             return;
         if (IsKillSwitchSet())
@@ -1343,9 +1408,9 @@ namespace BZROpenShim
         InstallPieces();
         g_Installed = true;
         LogShimA(LogLevel::Info, kComponent,
-            "installed classLabel techbuilding: power=%d armoryMenu=%d aiGate=%d scriptBypass=%d swap=%d pilots=%d anim=%d (StartBuild gate on first requireName)",
+            "installed classLabel techbuilding: power=%d armoryMenu=%d aiGate=%d scriptBypass=%d swap=%d apcGuard=%d pilots=%d anim=%d (StartBuild gate on first requireName)",
             g_PowerBound ? 1 : 0, g_ArmoryHooked ? 1 : 0, g_AiGateInstalled ? 1 : 0,
-            g_ScriptBypassInstalled ? 1 : 0, g_SwapInstalled ? 1 : 0, g_TrickleBound ? 1 : 0,
-            g_AnimHooked ? 1 : 0);
+            g_ScriptBypassInstalled ? 1 : 0, g_SwapInstalled ? 1 : 0, g_ApcNullGuardInstalled ? 1 : 0,
+            g_TrickleBound ? 1 : 0, g_AnimHooked ? 1 : 0);
     }
 }
