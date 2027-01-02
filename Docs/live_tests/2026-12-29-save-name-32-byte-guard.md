@@ -1,0 +1,6 @@
+# Save/load 32-byte object name and fixed-size save string guards (#1969)
+
+- **Result:** Pass (A/B). With `OPENSHIM_DISABLE_LUA_API_GUARDS=1` (OFF), `SetObjectiveName` with a 34-byte name (`Locker: QSG-4 quad shotgun (yours)`) and a 60-byte name wrote two 32-byte `name = ...` lines into `Save\quick.sav` via `/asciisave`, and quickloading (`Ctrl+End`) closed the game immediately (stock `/GS` stack cookie overwrite). With guards ON: (1) loading that already-broken 32-byte `quick.sav` succeeded and stayed alive, logging two `save load: ASCII string (32 bytes) cut to 31 bytes for 32-byte field` warnings; (2) a fresh run with the same 34-byte and 60-byte `SetObjectiveName` calls plus a 46-byte `SetLabel` logged all three trims, saved 31-byte names and a 39-byte label into `quick.sav`, and quickloaded cleanly.
+- **Setup:** GOG 2.2.301, single player, DX11, windowed background, `/asciisave`, DLL `be066b353334`, 3 runs (OFF repro, ON rescue of broken save, ON fresh save/load).
+- **Not covered:** binary save format live run (code path reviewed and guarded; unit tests cover `Utf8FitLength`), non-ASCII UTF-8 strings in a live save, Steam/DX9/OpenGL, multiplayer.
+- **PR, test mission:** #1969, temporary `lcbench.bzn` Lua probe (backed up and hash-restored with `Save\*`).

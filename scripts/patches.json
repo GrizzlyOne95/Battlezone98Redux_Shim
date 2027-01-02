@@ -10197,6 +10197,156 @@
       "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the network message handler FUN_00570500 for the host auto-kick message 0x5341 on the other machines: push 1; mov ecx,[ebp-0x1F4]; call. Stock deletes the player with no DeletePlayer event."
     },
     {
+      "name": "BznInString",
+      "address": "0x004CE2F0",
+      "expected": "55 8B EC 83 EC 08 0F B6 05 B6 73 91 00 85 C0 74 16 8B 4D 0C 51 8B 55 10",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). BZN string reader in(FILE*, char* dst, uint32 size), cdecl. Byte +9 is the abs32 address of binary-save flag 0x009173B6. ASCII branch uses unbounded sscanf into dst; binary branch copies size raw bytes with no NUL."
+    },
+    {
+      "name": "BznOutString",
+      "address": "0x004CCE90",
+      "expected": "55 8B EC 83 EC 0C 0F B6 05 B6 73 91 00 85 C0 74 1B 8B 4D 0C 51 8B 55 10",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). BZN string writer out(FILE*, const char* src, uint32 size, const char* key), cdecl. ASCII branch fprintf \"%s = %.*s\\r\\n\"; binary branch writes size raw bytes."
+    },
+    {
+      "name": "BznAsciiLinePrepare",
+      "address": "0x004CE0B0",
+      "expected": "55 8B EC A1 08 DB 60 02 A3 0C DB 60 02 B9 01 00 00 00 85 C9 74 30 8B 15 0C DB 60 02 3B 15 00 DB 60 02 72 02",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). ASCII BZN line prep FUN_004CE0B0: sets cursor 0x0260DB0C = 0x0260DB08 (operand +4) and scans to CR or end 0x0260DB00 (operand +30)."
+    },
+    {
+      "name": "BznInStringAiMissionResultCall",
+      "address": "0x0045D6E8",
+      "expected": "E8 03 0C 07 00 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 14-byte resultName BznInString call in AiMission::Load (0x0045D570)."
+    },
+    {
+      "name": "BznInStringGameObjectLabelCall",
+      "address": "0x004DC8BE",
+      "expected": "E8 2D 1A FF FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 40-byte label BznInString call in GameObjectHeaderLoad (0x004DC710), stack buffer adjacent to /GS cookie."
+    },
+    {
+      "name": "BznInStringGameObjectNameCall",
+      "address": "0x004DD58C",
+      "expected": "E8 5F 0D FF FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 32-byte name BznInString call in GameObject::Load (0x004DD370), stack buffer adjacent to /GS cookie (#1969)."
+    },
+    {
+      "name": "BznInStringObjectiveNameCall",
+      "address": "0x004F448E",
+      "expected": "E8 5D 9E FD FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte (or 14-byte legacy) objective name BznInString call in Objective::Load (0x004F4370), stack buffer adjacent to /GS cookie."
+    },
+    {
+      "name": "BznInStringMissionFile1Call",
+      "address": "0x004FC98A",
+      "expected": "E8 61 19 FD FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte msn_filename BznInString call in BZN header load (0x004FC490)."
+    },
+    {
+      "name": "BznInStringTerrainNameCall",
+      "address": "0x004FCBDF",
+      "expected": "E8 0C 17 FD FF 83 C4 0C 88 45",
+      "identity": "GOG Redux 2.2.301. Fixed 100-byte TerrainName BznInString call in BZN header load (0x004FC490)."
+    },
+    {
+      "name": "BznInStringPlayerSide1Call",
+      "address": "0x004FD941",
+      "expected": "E8 AA 09 FD FF 83 C4 0C 88 45",
+      "identity": "GOG Redux 2.2.301. Fixed 50-byte nPlayerSide BznInString call in FUN_004FD900."
+    },
+    {
+      "name": "BznInStringMissionFile2Call",
+      "address": "0x004FE1D4",
+      "expected": "E8 17 01 FD FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte msn_filename BznInString call in FUN_004FDFE0."
+    },
+    {
+      "name": "BznInStringMissionFile3Call",
+      "address": "0x004FE5E2",
+      "expected": "E8 09 FD FC FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte msn_filename BznInString call in FUN_004FE280."
+    },
+    {
+      "name": "BznInStringPlayerSide2Call",
+      "address": "0x004FE68F",
+      "expected": "E8 5C FC FC FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 50-byte nPlayerSide BznInString call in FUN_004FE280."
+    },
+    {
+      "name": "BznInStringAipName1Call",
+      "address": "0x005C75E1",
+      "expected": "E8 0A 6D F0 FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 14-byte aip_name BznInString call #1 in FUN_005C7510."
+    },
+    {
+      "name": "BznInStringAipName2Call",
+      "address": "0x005C777C",
+      "expected": "E8 6F 6B F0 FF 83 C4 0C 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 14-byte aip_name BznInString call #2 in FUN_005C7510."
+    },
+    {
+      "name": "BznInStringMissionClassNameCall",
+      "address": "0x005D73A2",
+      "expected": "E8 49 6F EF FF 83 C4 0C 88 45",
+      "identity": "GOG Redux 2.2.301. Fixed 40-byte MissionClass name BznInString call in FUN_005D7370, stack buffer adjacent to /GS cookie."
+    },
+    {
+      "name": "BznOutStringAiMissionResultCall",
+      "address": "0x0045DA83",
+      "expected": "E8 08 F4 06 00 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 14-byte resultName BznOutString call in AiMission::Save (0x0045D830)."
+    },
+    {
+      "name": "BznOutStringGameObjectLabelCall",
+      "address": "0x004DD0C7",
+      "expected": "E8 C4 FD FE FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 40-byte label BznOutString call in GameObjectHeaderSave (0x004DCE70)."
+    },
+    {
+      "name": "BznOutStringGameObjectNameCall",
+      "address": "0x004DE250",
+      "expected": "E8 3B EC FE FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 32-byte name BznOutString call in GameObject::Save (0x004DE110) (#1969)."
+    },
+    {
+      "name": "BznOutStringObjectiveNameCall",
+      "address": "0x004F4702",
+      "expected": "E8 89 87 FD FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte objective name BznOutString call in Objective::Save (0x004F4670)."
+    },
+    {
+      "name": "BznOutStringMissionFileCall",
+      "address": "0x004FD44B",
+      "expected": "E8 40 FA FC FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 16-byte msn_filename BznOutString call in BZN header save (0x004FD190)."
+    },
+    {
+      "name": "BznOutStringTerrainNameCall",
+      "address": "0x004FD5C7",
+      "expected": "E8 C4 F8 FC FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 100-byte TerrainName BznOutString call in BZN header save (0x004FD190)."
+    },
+    {
+      "name": "BznOutStringPlayerSideCall",
+      "address": "0x004FD84B",
+      "expected": "E8 40 F6 FC FF 83 C4 10 88 45",
+      "identity": "GOG Redux 2.2.301. Fixed 50-byte nPlayerSide BznOutString call in FUN_004FD7E0."
+    },
+    {
+      "name": "BznOutStringAipNameCall",
+      "address": "0x005C7CCD",
+      "expected": "E8 BE 51 F0 FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301. Fixed 14-byte aip_name BznOutString call in FUN_005C7B90."
+    },
+    {
+      "name": "BznOutStringMissionClassNameCall",
+      "address": "0x005D75F7",
+      "expected": "E8 94 58 EF FF 83 C4 10 88 45",
+      "identity": "GOG Redux 2.2.301. Fixed 40-byte MissionClass name BznOutString call in FUN_005D7580."
+    },
+    {
       "name": "GameObjectHandleGetObjRaw",
       "address": "0x004DA060",
       "expected": "55 8B EC 83 EC 08 83 7D 08 00 75 04 33 C0 EB 39 8B 45 08 89 45 FC 8B 4D",

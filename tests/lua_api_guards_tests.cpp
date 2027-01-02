@@ -188,10 +188,62 @@ namespace
     void TestTextLimits()
     {
         for (const char* name : { "StartSound", "StopSound", "AudioMessage" })
+        {
             CHECK(MaxTextLength(Row(name).extra) == 15);
+            CHECK(TextArgIndex(Row(name).extra) == 1);
+        }
+        for (const char* name : { "SetName", "SetObjectiveName" })
+        {
+            CHECK(MaxTextLength(Row(name).extra) == 31);
+            CHECK(TextArgIndex(Row(name).extra) == 2);
+        }
+        CHECK(MaxTextLength(Row("SetLabel").extra) == 39);
+        CHECK(TextArgIndex(Row("SetLabel").extra) == 2);
         CHECK(MaxTextLength(Row("DisplayMessage").extra) == 1023);
+        CHECK(TextArgIndex(Row("DisplayMessage").extra) == 1);
         CHECK(MaxTextLength(Row("MakeExplosion").extra) == 0);
         CHECK(MaxTextLength(Row("GetScrap").extra) == 0);
+    }
+
+    void TestUtf8FitLength()
+    {
+        CHECK(Utf8FitLength(nullptr, 5, 3) == 0);
+        CHECK(Utf8FitLength("", 0, 31) == 0);
+        CHECK(Utf8FitLength("abc", 3, 0) == 0);
+        CHECK(Utf8FitLength("abc", 3, 3) == 3);
+        CHECK(Utf8FitLength("abc", 3, 31) == 3);
+
+        // Issue #1969 exact repro strings (34 and 36 ASCII bytes -> 31).
+        const char* qsg = "Locker: QSG-4 quad shotgun (yours)";
+        CHECK(std::strlen(qsg) == 34);
+        CHECK(Utf8FitLength(qsg, std::strlen(qsg), 31) == 31);
+
+        // 2-byte UTF-8 ("ab\xC3\xA9" = "abé", 4 bytes)
+        const char* two = "ab\xC3\xA9x";
+        CHECK(Utf8FitLength(two, 5, 3) == 2); // would split é
+        CHECK(Utf8FitLength(two, 5, 4) == 4); // keeps é whole
+
+        // 3-byte UTF-8 ("a\xE2\x80\x94" = "a—", 4 bytes)
+        const char* three = "a\xE2\x80\x94x";
+        CHECK(Utf8FitLength(three, 5, 2) == 1);
+        CHECK(Utf8FitLength(three, 5, 3) == 1);
+        CHECK(Utf8FitLength(three, 5, 4) == 4);
+
+        // 4-byte UTF-8 ("a\xF0\x9F\x98\x80" = "a😀", 5 bytes)
+        const char* four = "a\xF0\x9F\x98\x80x";
+        CHECK(Utf8FitLength(four, 6, 2) == 1);
+        CHECK(Utf8FitLength(four, 6, 3) == 1);
+        CHECK(Utf8FitLength(four, 6, 4) == 1);
+        CHECK(Utf8FitLength(four, 6, 5) == 5);
+
+        // 4-byte sequence at index 0 with maxBytes < 4 -> 0 (not partial)
+        const char* leadFour = "\xF0\x9F\x98\x80";
+        CHECK(Utf8FitLength(leadFour, 4, 2) == 0);
+
+        // Invalid / legacy single-byte high bytes keep maxBytes instead of emptying.
+        const char* latin1 = "\x80\x80\x80\x80\x80";
+        CHECK(Utf8FitLength(latin1, 5, 2) == 2);
+        CHECK(Utf8FitLength(latin1, 5, 4) == 4);
     }
 
     void TestTimerOwner()
@@ -344,6 +396,7 @@ int main()
     TestPackedValues();
     TestReceivedMessages();
     TestTextLimits();
+    TestUtf8FitLength();
     TestDeletedObjectAndPowerups();
     TestTimerOwner();
     return OpenShimTest::ExitCode();
