@@ -59,9 +59,11 @@
 #include "hook_engine.h"
 #include "os_version_handshake.h"
 #include "patcher.h"
+#include "person_velocity_clamp.h"
 #include "shim_log.h"
 
 #include <Windows.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -75,6 +77,7 @@ namespace BZROpenShim::Hooks
         using FnSimulate = void(__thiscall*)(void* person, float dt);
 
         constexpr char kKillSwitch[] = "OPENSHIM_DISABLE_PILOT_FPS_AIM";
+        constexpr char kVelocityClampKillSwitch[] = "OPENSHIM_DISABLE_PERSON_VELOCITY_CLAMP";
         constexpr size_t kExecuteSlot = 7;
         constexpr size_t kSimulateSlot = 15;
 
@@ -114,6 +117,11 @@ namespace BZROpenShim::Hooks
         // Set once at startup, before the UserProcess slot is written; false
         // after any failed check, so the wrappers (if ever reached) run stock.
         bool g_Enabled = false;
+        // Always-on Person::Simulate velocity clamp (#1974), unless disabled by
+        // OPENSHIM_DISABLE_PERSON_VELOCITY_CLAMP. Shares PersonVtable slot 15
+        // cleanly with PilotFpsAim so both features never fight over the slot.
+        std::atomic<bool> g_VelocityClampEnabled{ false };
+        volatile LONG g_VelocityClampLogBudget = 16;
 
         // Simulation thread only. g_DrivenPerson: the Person whose
         // UserProcess ran this frame with the easing bypassed; g_DriveCalls:
@@ -341,8 +349,58 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        void ClampPersonVelocityBeforeStep(void* person)
+        {
+            namespace Clamp = PersonVelocityClamp;
+            Clamp::Result r;
+            __try
+            {
+                auto* const p = static_cast<uint8_t*>(person);
+                float velocity[3] = {};
+                float speed = 0.0f;
+                float invSpeed = 0.0f;
+                std::memcpy(velocity, p + Clamp::kVelocityOffset, sizeof(velocity));
+                std::memcpy(&speed, p + Clamp::kSpeedOffset, sizeof(speed));
+                std::memcpy(&invSpeed, p + Clamp::kInvSpeedOffset, sizeof(invSpeed));
+
+                r = Clamp::ClampVelocity(velocity, speed, invSpeed);
+                if (r.modified)
+                {
+                    std::memcpy(p + Clamp::kVelocityOffset, velocity, sizeof(velocity));
+                    std::memcpy(p + Clamp::kSpeedOffset, &speed, sizeof(speed));
+                    std::memcpy(p + Clamp::kInvSpeedOffset, &invSpeed, sizeof(invSpeed));
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return;
+            }
+
+            if (r.action != Clamp::Action::None && InterlockedDecrement(&g_VelocityClampLogBudget) >= 0)
+            {
+                char odf[16] = {};
+                if (!TryGetCraftOdfName(person, odf, sizeof(odf)) || !odf[0])
+                    std::strcpy(odf, "?");
+                if (r.action == Clamp::Action::ZeroedNonFinite)
+                {
+                    LogShimA(LogLevel::Warn, "PILOTSPEED",
+                             "Person 0x%08X (odf=%s): non-finite velocity before step; zeroed",
+                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(person)), odf);
+                }
+                else
+                {
+                    LogShimA(LogLevel::Warn, "PILOTSPEED",
+                             "Person 0x%08X (odf=%s): speed %.1f m/s clamped to %.0f m/s before step",
+                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(person)), odf,
+                             r.originalSpeed, static_cast<double>(Clamp::kMaxSpeed));
+                }
+            }
+        }
+
         void __fastcall PersonSimulateHook(void* person, void* /*edx*/, float dt)
         {
+            if (g_VelocityClampEnabled.load(std::memory_order_acquire) && person)
+                ClampPersonVelocityBeforeStep(person);
             if (person == g_DrivenPerson && g_DriveCalls > 0)
             {
                 --g_DriveCalls;
@@ -391,8 +449,9 @@ namespace BZROpenShim::Hooks
         }
     }
 
-    // Installed only when the option is on (read once). Both slots must still
-    // hold their stock functions, else the feature stays off.
+    // Installs the shared Person::Simulate vtable wrapper (always-on 1000 m/s
+    // velocity clamp #1974 unless OPENSHIM_DISABLE_PERSON_VELOCITY_CLAMP is
+    // set, plus optional [Gameplay] PilotFpsAim #1619). Read once.
     void InstallPilotFpsAimIfPossible()
     {
         static bool s_tried = false;
@@ -401,25 +460,68 @@ namespace BZROpenShim::Hooks
         s_tried = true;
 
         bool value = false;
-        bool enabled = TryGetUserConfigBool("Gameplay", "PilotFpsAim", value) ? value : false;
+        bool pilotAimWanted = TryGetUserConfigBool("Gameplay", "PilotFpsAim", value) ? value : false;
         if (EnvFlagEnabled(kKillSwitch))
-            enabled = false;
-        if (!enabled)
-        {
+            pilotAimWanted = false;
+        const bool velocityClampWanted = !EnvFlagEnabled(kVelocityClampKillSwitch);
+
+        if (!velocityClampWanted)
+            LogShimA(LogLevel::Info, "PILOTSPEED", "disabled by %s", kVelocityClampKillSwitch);
+        if (!pilotAimWanted)
             Log(L"[PILOTAIM] Off (openshim.ini [Gameplay] PilotFpsAim or %hs); not installed\n", kKillSwitch);
+        if (!pilotAimWanted && !velocityClampWanted)
+            return;
+
+        // Bind PersonVtable + PersonSimulate first so the velocity clamp does
+        // not depend on PilotFpsAim's UserProcess/analog rows.
+        const HookEngine::EngineRow personRows[] = {
+            { "PersonVtable", &g_PersonVtableAddr },
+            { "PersonSimulate", &g_PersonSimulateAddr },
+        };
+        if (!HookEngine::BindEngineRows("Person simulate", personRows))
+        {
+            Log(L"[PILOTAIM] Person engine rows did not bind; velocity clamp and pilot aim unavailable\n");
+            return;
+        }
+        if (!VtableTypeNameMatches(g_PersonVtableAddr, ".?AVPerson@@"))
+        {
+            Log(L"[PILOTAIM] PersonVtable RTTI mismatch (0x%08X); not installed\n", g_PersonVtableAddr);
             return;
         }
 
-        const HookEngine::EngineRow rows[] = {
+        g_StockSimulate = reinterpret_cast<FnSimulate>(static_cast<uintptr_t>(g_PersonSimulateAddr));
+        const uintptr_t simulateSlot = g_PersonVtableAddr + kSimulateSlot * sizeof(void*);
+        void* const simulateHook = reinterpret_cast<void*>(&PersonSimulateHook);
+        if (!SlotIsOurs(L"Person::Simulate", simulateSlot, g_PersonSimulateAddr, simulateHook))
+            return;
+
+        if (velocityClampWanted)
+        {
+            // Publish before writing the vtable slot so the simulation thread
+            // never races with the patch thread once PersonSimulateHook is live.
+            g_VelocityClampEnabled.store(true, std::memory_order_release);
+            if (!WriteSlot(L"Person::Simulate", simulateSlot, simulateHook))
+            {
+                g_VelocityClampEnabled.store(false, std::memory_order_release);
+                return;
+            }
+            LogShimA(LogLevel::Info, "PILOTSPEED",
+                     "installed Person::Simulate velocity clamp (max=%.0f m/s) at PersonVtable slot %u",
+                     static_cast<double>(PersonVelocityClamp::kMaxSpeed),
+                     static_cast<unsigned>(kSimulateSlot));
+        }
+
+        if (!pilotAimWanted)
+            return;
+
+        const HookEngine::EngineRow aimRows[] = {
             { "UserProcessVtable", &g_UserProcessVtableAddr },
             { "UserProcessExecute", &g_UserProcessExecuteAddr },
-            { "PersonVtable", &g_PersonVtableAddr },
-            { "PersonSimulate", &g_PersonSimulateAddr },
             { "ControlSmoothingBypassFlag", &g_BypassFlagAddr },
             { "AnalogControlMap", &g_AnalogMapAddr },
             { "AnalogControlCount", &g_AnalogCountAddr },
         };
-        if (!HookEngine::BindEngineRows("Pilot FPS aim", rows))
+        if (!HookEngine::BindEngineRows("Pilot FPS aim", aimRows))
         {
             Log(L"[PILOTAIM] Engine rows did not bind; feature unavailable\n");
             return;
@@ -430,33 +532,27 @@ namespace BZROpenShim::Hooks
             Log(L"[PILOTAIM] Steer axis did not resolve; feature unavailable\n");
             return;
         }
-        if (!VtableTypeNameMatches(g_UserProcessVtableAddr, ".?AVUserProcess@@") ||
-            !VtableTypeNameMatches(g_PersonVtableAddr, ".?AVPerson@@"))
+        if (!VtableTypeNameMatches(g_UserProcessVtableAddr, ".?AVUserProcess@@"))
         {
-            Log(L"[PILOTAIM] Vtable RTTI mismatch (UserProcess 0x%08X, Person 0x%08X); not installed\n",
-                g_UserProcessVtableAddr, g_PersonVtableAddr);
+            Log(L"[PILOTAIM] Vtable RTTI mismatch (UserProcess 0x%08X); not installed\n",
+                g_UserProcessVtableAddr);
             return;
         }
 
         g_StockExecute = reinterpret_cast<FnExecute>(static_cast<uintptr_t>(g_UserProcessExecuteAddr));
-        g_StockSimulate = reinterpret_cast<FnSimulate>(static_cast<uintptr_t>(g_PersonSimulateAddr));
-        const uintptr_t simulateSlot = g_PersonVtableAddr + kSimulateSlot * sizeof(void*);
         const uintptr_t executeSlot = g_UserProcessVtableAddr + kExecuteSlot * sizeof(void*);
-        void* const simulateHook = reinterpret_cast<void*>(&PersonSimulateHook);
         void* const executeHook = reinterpret_cast<void*>(&UserProcessExecuteHook);
-        // Both slots are checked before either is written.
-        if (!SlotIsOurs(L"Person::Simulate", simulateSlot, g_PersonSimulateAddr, simulateHook) ||
-            !SlotIsOurs(L"UserProcess::Execute", executeSlot, g_UserProcessExecuteAddr, executeHook))
+        if (!SlotIsOurs(L"UserProcess::Execute", executeSlot, g_UserProcessExecuteAddr, executeHook))
             return;
-        // Person first: with only this slot hooked nothing changes, because
-        // the wrapper acts only on a Person the Execute wrapper named.
         if (!WriteSlot(L"Person::Simulate", simulateSlot, simulateHook))
             return;
         g_Enabled = true;
         if (!WriteSlot(L"UserProcess::Execute", executeSlot, executeHook))
         {
             g_Enabled = false;
-            Log(L"[PILOTAIM] Feature off; the Person::Simulate wrapper stays as a pass-through\n");
+            Log(L"[PILOTAIM] Feature off; Person::Simulate wrapper remains %ls\n",
+                g_VelocityClampEnabled.load(std::memory_order_acquire) ? L"active for velocity clamp only"
+                                                                       : L"as a pass-through");
             return;
         }
         Log(L"[PILOTAIM] Installed: UserProcess::Execute slot %u, Person::Simulate slot %u "
