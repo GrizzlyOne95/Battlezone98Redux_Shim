@@ -36,6 +36,13 @@ namespace openshim::renderopt
         return true;
     }
 
+    inline bool EndsWithIgnoreCase(const char* str, size_t len, const char* suffix, size_t suffixLen)
+    {
+        if (len < suffixLen)
+            return false;
+        return StartsWithIgnoreCase(str + (len - suffixLen), suffixLen, suffix, suffixLen);
+    }
+
     inline bool EqualsIgnoreCase(const char* str, size_t len, const char* target, size_t targetLen)
     {
         return len == targetLen && StartsWithIgnoreCase(str, len, target, targetLen);
@@ -291,11 +298,72 @@ namespace openshim::renderopt
     // Terrain must stay in the glow pass even though it writes black there:
     // its depth is what hides glowing objects behind hills. Skipping it let
     // pylon glows show through a hillside (#1612). Redux terrain draws with
-    // the per-world "<world>_DETAIL_ATLAS" materials (MN_DETAIL_ATLAS etc.).
+    // the per-world "<world>_DETAIL_ATLAS" materials (MN_DETAIL_ATLAS etc.),
+    // and mod terrain materials commonly use "<world>_GROUND" (REND12_GROUND,
+    // IWMnn_GROUND), "BZTerrainBase", or "*_terrain*" / "terrain_*" names (#1979).
     inline bool IsGlowOccluderMaterialName(const char* name, size_t length)
     {
+        if (!name || length == 0)
+            return false;
         static constexpr char kAtlas[] = "_detail_atlas";
-        return name && ContainsIgnoreCase(name, length, kAtlas, sizeof(kAtlas) - 1);
+        static constexpr char kGroundSuffix[] = "_ground";
+        static constexpr char kTerrainSub[] = "_terrain";
+        static constexpr char kTerrainPrefix[] = "terrain_";
+        static constexpr char kBzTerrainSub[] = "bzterrain";
+        return ContainsIgnoreCase(name, length, kAtlas, sizeof(kAtlas) - 1) ||
+            EndsWithIgnoreCase(name, length, kGroundSuffix, sizeof(kGroundSuffix) - 1) ||
+            ContainsIgnoreCase(name, length, kTerrainSub, sizeof(kTerrainSub) - 1) ||
+            StartsWithIgnoreCase(name, length, kTerrainPrefix, sizeof(kTerrainPrefix) - 1) ||
+            ContainsIgnoreCase(name, length, kBzTerrainSub, sizeof(kBzTerrainSub) - 1);
+    }
+
+    // Non-emissive entities are only skipped in the glow compositor pass when
+    // their screen-space angular radius (boundingRadius / distance) is smaller
+    // than this threshold (#1979). Near and large objects stay in the glow pass
+    // so their depth hides lava and other glowing surfaces behind them, while
+    // distant small units still save CPU/draw calls.
+    // 0.025 => kept out to 40x bounding radius (~60-80 m for a crate, ~160 m
+    // for a tank, ~600 m for a recycler).
+    constexpr float kGlowSkipMaxRadiusOverDistance = 0.025f;
+
+    // True when a finite world AABB (boxMin[3], boxMax[3]) is small enough on
+    // screen relative to cameraEye[3] to skip writing depth in the glow pass.
+    // Fails closed (returns false, keeping the entity) on null inputs,
+    // non-finite values, inverted bounds, or when the camera is inside or
+    // within the occluder distance of the bounding sphere.
+    inline bool CanSkipNonEmissiveGlowByBounds(
+        const float boxMin[3],
+        const float boxMax[3],
+        const float cameraEye[3],
+        float maxRadiusOverDistance = kGlowSkipMaxRadiusOverDistance)
+    {
+        if (!boxMin || !boxMax || !cameraEye ||
+            !std::isfinite(maxRadiusOverDistance) || maxRadiusOverDistance <= 0.0f)
+        {
+            return false;
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!std::isfinite(boxMin[i]) || !std::isfinite(boxMax[i]) || !std::isfinite(cameraEye[i]))
+                return false;
+            if (boxMax[i] < boxMin[i])
+                return false;
+        }
+        const float cx = 0.5f * (boxMin[0] + boxMax[0]);
+        const float cy = 0.5f * (boxMin[1] + boxMax[1]);
+        const float cz = 0.5f * (boxMin[2] + boxMax[2]);
+        const float hx = 0.5f * (boxMax[0] - boxMin[0]);
+        const float hy = 0.5f * (boxMax[1] - boxMin[1]);
+        const float hz = 0.5f * (boxMax[2] - boxMin[2]);
+        const float radiusSq = hx * hx + hy * hy + hz * hz;
+        const float dx = cx - cameraEye[0];
+        const float dy = cy - cameraEye[1];
+        const float dz = cz - cameraEye[2];
+        const float distSq = dx * dx + dy * dy + dz * dz;
+        if (!std::isfinite(radiusSq) || !std::isfinite(distSq) || distSq <= radiusSq)
+            return false;
+        const float ratioSq = maxRadiusOverDistance * maxRadiusOverDistance;
+        return radiusSq < distSq * ratioSq;
     }
 
     template <size_t Capacity = 2048>

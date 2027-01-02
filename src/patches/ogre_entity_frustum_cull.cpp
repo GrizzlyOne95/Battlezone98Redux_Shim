@@ -440,10 +440,6 @@ using FnOgrePassGetNumTUs = unsigned short(__thiscall*)(const void*);
 using FnOgrePassGetTU = void*(__thiscall*)(void*, unsigned short);
 using FnOgreTUGetTextureName = const std::string&(__thiscall*)(const void*);
 using FnOgreMovableSetCastShadows = void(__thiscall*)(void*, bool);
-using FnOgreViewportSetVisibilityMask = void(__thiscall*)(void*, uint32_t);
-using FnOgreMovableGetVisibilityFlags = uint32_t(__thiscall*)(const void*);
-using FnOgreMovableSetVisibilityFlags = void(__thiscall*)(void*, uint32_t);
-using FnOgreMovableRemoveVisibilityFlags = void(__thiscall*)(void*, uint32_t);
 
 static FnOgreEntityUpdateAnimation g_OgreFn_EntityUpdateAnimationOriginal = nullptr;
 static FnOgreEntityHasSkeleton g_OgreFn_EntityHasSkeleton = nullptr;
@@ -466,14 +462,6 @@ static FnOgrePassGetNumTUs g_OgreFn_PassGetNumTUs = nullptr;
 static FnOgrePassGetTU g_OgreFn_PassGetTU = nullptr;
 static FnOgreTUGetTextureName g_OgreFn_TUGetTextureName = nullptr;
 static FnOgreMovableSetCastShadows g_OgreFn_MovableSetCastShadows = nullptr;
-static FnOgreViewportSetVisibilityMask g_OgreFn_ViewportSetVisibilityMask = nullptr;
-static FnOgreMovableGetVisibilityFlags g_OgreFn_MovableGetVisibilityFlags = nullptr;
-static FnOgreMovableSetVisibilityFlags g_OgreFn_MovableSetVisibilityFlags = nullptr;
-static FnOgreMovableRemoveVisibilityFlags g_OgreFn_MovableRemoveVisibilityFlags = nullptr;
-static bool g_RenderSyncGuardInstalled = false;
-static bool g_GlowVisibilityMaskActive = false;
-static void* g_GlowMaskConfiguredViewport = nullptr;
-constexpr uint32_t kGlowPassVisibilityBit = 0x00010000u;
 
 static InlineDetour32 g_EntityUpdateAnimationDetour{};
 static InlineDetour32 g_Obj76SyncNodeDetour{};
@@ -505,13 +493,9 @@ static bool g_LastGlowSchemeIsGlow = false;
 
 void NoteRenderSyncGuardInstalled()
 {
-    g_RenderSyncGuardInstalled = true;
-    if (g_SkipNonEmissiveGlowActive &&
-        g_OgreFn_ViewportSetVisibilityMask && g_OgreFn_MovableGetVisibilityFlags &&
-        g_OgreFn_MovableSetVisibilityFlags && g_OgreFn_MovableRemoveVisibilityFlags)
-    {
-        g_GlowVisibilityMaskActive = true;
-    }
+    // Non-emissive glow skipping is decided dynamically per submission by
+    // screen-space angular size (#1979), so the glow viewport must not exclude
+    // non-emissive entities statically via visibility flags.
 }
 
 void ResetAnimationRateLodTracker()
@@ -522,7 +506,6 @@ void ResetAnimationRateLodTracker()
     g_MaterialGlowCache.Reset();
     g_LastGlowSchemeViewport = nullptr;
     g_LastGlowSchemeIsGlow = false;
-    g_GlowMaskConfiguredViewport = nullptr;
 }
 
 using FnOgreSceneManagerGetFogMode = int(__thiscall*)(const void*);
@@ -1618,24 +1601,11 @@ static bool EntityHasAnyEmissiveMaterial(void* entity)
     return false;
 }
 
-void UpdateEntityGlowVisibilityFlagAfterRenderSync(void* entity)
+void UpdateEntityGlowVisibilityFlagAfterRenderSync(void* /*entity*/)
 {
-    if (!g_GlowVisibilityMaskActive || !entity)
-        return;
-    __try
-    {
-        const uint32_t flags = g_OgreFn_MovableGetVisibilityFlags(entity);
-        // Only tag entities visible to the main camera (bit 0 set; skips hidden
-        // flags=0 and player first-person exterior hull flags=6).
-        if ((flags & 1u) != 0 && (flags & kGlowPassVisibilityBit) == 0 &&
-            EntityHasAnyEmissiveMaterial(entity))
-        {
-            g_OgreFn_MovableSetVisibilityFlags(entity, flags | kGlowPassVisibilityBit);
-        }
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-    }
+    // Intentionally a no-op (#1979): a non-emissive entity can move close
+    // enough to occlude glow behind it, so skipping is evaluated per glow-pass
+    // submission using world bounds rather than a static viewport mask.
 }
 
 static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
@@ -1659,24 +1629,24 @@ static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
         if (!IsViewportGlowScheme(viewport))
             return false;
 
-        // Restrict the glow viewport to kGlowPassVisibilityBit once so Ogre
-        // skips non-emissive entities before _findVisibleObjects on future frames.
-        if (g_GlowVisibilityMaskActive && viewport != g_GlowMaskConfiguredViewport)
-        {
-            g_OgreFn_ViewportSetVisibilityMask(viewport, kGlowPassVisibilityBit);
-            g_GlowMaskConfiguredViewport = viewport;
-        }
-
         if (EntityHasAnyEmissiveMaterial(entity))
             return false;
 
-        // Static/non-GameObject entities start with 0xFFFFFFFF flags; clear the
-        // glow bit once so they also skip _findVisibleObjects on future frames.
-        if (g_GlowVisibilityMaskActive && g_OgreFn_MovableRemoveVisibilityFlags)
-        {
-            g_OgreFn_MovableRemoveVisibilityFlags(entity, kGlowPassVisibilityBit);
-        }
-        return true;
+        // Near or large non-emissive entities must stay in the glow pass so
+        // their depth hides lava and other emissive surfaces behind them (#1979).
+        // Infinite, null, or unreadable bounds fail closed (kept in glow pass).
+        const auto* const worldBox = static_cast<const float*>(
+            g_OgreFn_MovableGetWorldBoundingBox(entity, true));
+        if (!worldBox)
+            return false;
+        uint32_t extent = 0;
+        std::memcpy(&extent, worldBox + 6, sizeof(extent));
+        if (extent != openshim::fogcull::kExtentFinite)
+            return false;
+        const float* const eye = g_OgreFn_CameraGetDerivedPosition(camera);
+        if (!eye)
+            return false;
+        return openshim::renderopt::CanSkipNonEmissiveGlowByBounds(worldBox, worldBox + 3, eye);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -3409,6 +3379,12 @@ void InstallEntityFrustumCullingIfEnabled()
         g_OgreFn_TUGetTextureName = reinterpret_cast<FnOgreTUGetTextureName>(
             ResolveOgreExportBody("?getTextureName@TextureUnitState@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
 
+        if (!g_OgreFn_CameraGetDerivedPosition)
+        {
+            g_OgreFn_CameraGetDerivedPosition = reinterpret_cast<FnOgreCameraGetDerivedPosition>(
+                ResolveOgreExportBody("?getDerivedPosition@Camera@Ogre@@QBEABVVector3@2@XZ"));
+        }
+
         if (g_OgreFn_SceneManagerGetCurrentViewport && g_OgreFn_ViewportGetMaterialScheme &&
             g_OgreFn_EntityGetNumSubEntities && g_OgreFn_EntityGetSubEntity &&
             g_OgreFn_SubEntityGetMaterial && g_OgreFn_MaterialGetNumTechniques &&
@@ -3416,23 +3392,11 @@ void InstallEntityFrustumCullingIfEnabled()
             g_OgreFn_TechniqueGetNumPasses && g_OgreFn_TechniqueGetPass &&
             g_OgreFn_PassGetAmbient && g_OgreFn_PassGetDiffuse &&
             g_OgreFn_PassGetSelfIllumination && g_OgreFn_PassGetNumTUs &&
-            g_OgreFn_PassGetTU && g_OgreFn_TUGetTextureName)
+            g_OgreFn_PassGetTU && g_OgreFn_TUGetTextureName &&
+            g_OgreFn_ResourceGetName &&
+            g_OgreFn_MovableGetWorldBoundingBox && g_OgreFn_CameraGetDerivedPosition)
         {
             g_SkipNonEmissiveGlowActive = true;
-            g_OgreFn_ViewportSetVisibilityMask = reinterpret_cast<FnOgreViewportSetVisibilityMask>(
-                ResolveOgreExportBody("?setVisibilityMask@Viewport@Ogre@@QAEXI@Z"));
-            g_OgreFn_MovableGetVisibilityFlags = reinterpret_cast<FnOgreMovableGetVisibilityFlags>(
-                ResolveOgreExportBody("?getVisibilityFlags@MovableObject@Ogre@@UBEIXZ"));
-            g_OgreFn_MovableSetVisibilityFlags = reinterpret_cast<FnOgreMovableSetVisibilityFlags>(
-                ResolveOgreExportBody("?setVisibilityFlags@MovableObject@Ogre@@UAEXI@Z"));
-            g_OgreFn_MovableRemoveVisibilityFlags = reinterpret_cast<FnOgreMovableRemoveVisibilityFlags>(
-                ResolveOgreExportBody("?removeVisibilityFlags@MovableObject@Ogre@@UAEXI@Z"));
-            if (g_RenderSyncGuardInstalled &&
-                g_OgreFn_ViewportSetVisibilityMask && g_OgreFn_MovableGetVisibilityFlags &&
-                g_OgreFn_MovableSetVisibilityFlags && g_OgreFn_MovableRemoveVisibilityFlags)
-            {
-                g_GlowVisibilityMaskActive = true;
-            }
         }
         else
         {
