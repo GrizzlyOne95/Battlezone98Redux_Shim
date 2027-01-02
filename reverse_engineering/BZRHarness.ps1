@@ -724,6 +724,108 @@ function Assert-BZRNoStrayDebugCfg {
     }
 }
 
+function Get-BZRDllFileVersion {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+        if (-not $vi -or [string]::IsNullOrWhiteSpace($vi.FileVersion)) { return $null }
+        return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart)
+    } catch {
+        return $null
+    }
+}
+
+function Get-BZRTerrainWaveParamCount {
+    <#
+    .SYNOPSIS
+        Counts shared_param_named entries inside OSE_LegacyTerrainWaveParams.
+    .DESCRIPTION
+        Tag v1.0.0.96 declared 9 float4 entries; v1.0.0.97+ shrunk the block to
+        2 float4 entries (#1719/#1965). Returns $null if the file or block is absent.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProgramPath)
+    if (-not (Test-Path -LiteralPath $ProgramPath)) { return $null }
+    try {
+        $text = Get-Content -LiteralPath $ProgramPath -Raw -ErrorAction Stop
+    } catch {
+        return $null
+    }
+    $m = [regex]::Match($text, 'shared_params\s+OSE_LegacyTerrainWaveParams\s*\{([^}]*)\}')
+    if (-not $m.Success) { return $null }
+    return ([regex]::Matches($m.Groups[1].Value, '(?m)^\s*shared_param_named\b')).Count
+}
+
+function Test-BZRRendererCompatibility {
+    <#
+    .SYNOPSIS
+        Pure check for OpenShim DLL vs renderer file compatibility (#1965).
+    .DESCRIPTION
+        Returns $null when compatible, or a diagnostic string explaining the mismatch.
+    #>
+    [CmdletBinding()]
+    param(
+        [version]$DllVersion,
+        [version]$WinmmVersion,
+        [Nullable[int]]$WaveParamCount,
+        [bool]$HasTerrainProgram = $false,
+        [bool]$HasResourcesVersion = $true
+    )
+    if ($DllVersion -and $WinmmVersion -and ($DllVersion -ne $WinmmVersion)) {
+        return ("winmm.dll ({0}) and plugins\openshim.dll ({1}) have different file versions" -f $WinmmVersion, $DllVersion)
+    }
+    if ($HasTerrainProgram -and -not $HasResourcesVersion) {
+        return "openshim\renderer\enhanced\resources.version is missing"
+    }
+    $waveSplit = [version]'1.0.0.97'
+    if ($DllVersion -and ($null -ne $WaveParamCount)) {
+        if ($DllVersion -lt $waveSplit -and $WaveParamCount -lt 9) {
+            return ("plugins\openshim.dll ({0}) writes 9 float4 entries into OSE_LegacyTerrainWaveParams, " +
+                    "but openshim_enhanced_terrain.program only declares {1} (1.0.0.97+ layout) -- heap overflow (#1719/#1965)") -f $DllVersion, $WaveParamCount
+        }
+        if ($DllVersion -ge $waveSplit -and $WaveParamCount -gt 2) {
+            return ("plugins\openshim.dll ({0}) expects the 2-float4 OSE_LegacyTerrainWaveParams layout, " +
+                    "but openshim_enhanced_terrain.program declares {1} (pre-1.0.0.97 renderer files)") -f $DllVersion, $WaveParamCount
+        }
+    }
+    return $null
+}
+
+function Assert-BZRMatchingRendererFiles {
+    <#
+    .SYNOPSIS
+        Refuses to launch when plugins\openshim.dll and openshim\renderer\enhanced\ are from mismatched releases.
+    .DESCRIPTION
+        Issue #1965: pairing a 1.0.0.96 DLL with 1.0.0.97+ renderer files overflows the heap
+        (0xC0000374 / 0xC0000005) during material parsing or shutdown. Pass -AllowRendererMismatch
+        or set $env:BZR_ALLOW_RENDERER_MISMATCH='1' only when deliberately testing a mixed install.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$GameRoot,
+        [switch]$AllowRendererMismatch
+    )
+    if ($AllowRendererMismatch -or $env:BZR_ALLOW_RENDERER_MISMATCH -eq '1') { return }
+    $dllPath = Join-Path $GameRoot 'plugins\openshim.dll'
+    if (-not (Test-Path -LiteralPath $dllPath)) { return }
+    $dllVer = Get-BZRDllFileVersion -Path $dllPath
+    $winmmVer = Get-BZRDllFileVersion -Path (Join-Path $GameRoot 'winmm.dll')
+    $enhancedDir = Join-Path $GameRoot 'openshim\renderer\enhanced'
+    $terrainProg = Join-Path $enhancedDir 'openshim_enhanced_terrain.program'
+    $hasTerrain = Test-Path -LiteralPath $terrainProg
+    $resVerPath = Join-Path $enhancedDir 'resources.version'
+    $hasResVer = (Test-Path -LiteralPath $resVerPath) -and -not [string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $resVerPath -Raw -ErrorAction SilentlyContinue))
+    $waveCount = if ($hasTerrain) { Get-BZRTerrainWaveParamCount -ProgramPath $terrainProg } else { $null }
+    $problem = Test-BZRRendererCompatibility -DllVersion $dllVer -WinmmVersion $winmmVer `
+        -WaveParamCount $waveCount -HasTerrainProgram:$hasTerrain -HasResourcesVersion:$hasResVer
+    if ($problem) {
+        throw ("Refusing to start '{0}': {1}. Redeploy matching DLL and openshim\ renderer files together " +
+               "(scripts\Deploy-OpenShim.ps1), or pass -AllowRendererMismatch / set `$env:BZR_ALLOW_RENDERER_MISMATCH='1'.") -f $GameRoot, $problem
+    }
+}
+
 function Assert-BZRSafeToLaunch {
     <#
     .SYNOPSIS
@@ -748,10 +850,14 @@ function Assert-BZRSafeToLaunch {
         # Multi-client launchers (BZRCoopSession) start several games on purpose.
         [switch]$AllowRunning,
         [string]$GameRoot = '',
-        [switch]$AllowDebugCfg
+        [switch]$AllowDebugCfg,
+        [switch]$AllowRendererMismatch
     )
 
-    if ($GameRoot) { Assert-BZRNoStrayDebugCfg -GameRoot $GameRoot -AllowDebugCfg:$AllowDebugCfg }
+    if ($GameRoot) {
+        Assert-BZRNoStrayDebugCfg -GameRoot $GameRoot -AllowDebugCfg:$AllowDebugCfg
+        Assert-BZRMatchingRendererFiles -GameRoot $GameRoot -AllowRendererMismatch:$AllowRendererMismatch
+    }
 
     # Stop-BZRGame never force-kills, so a game that ignored WM_CLOSE is still
     # alive. Launching on top of it is how a wedged display stack happens.
@@ -895,10 +1001,14 @@ function Start-BZRGameProcess {
         [string]$WorkingDirectory = '',
         [ValidateSet('Normal', 'Hidden', 'Minimized', 'Maximized')][string]$WindowStyle = 'Normal',
         [switch]$PassThru,
-        [switch]$AllowDebugCfg
+        [switch]$AllowDebugCfg,
+        [switch]$AllowRendererMismatch
     )
     $launchGameRoot = if ($WorkingDirectory) { $WorkingDirectory } else { Split-Path -Parent $FilePath }
-    if ($launchGameRoot) { Assert-BZRNoStrayDebugCfg -GameRoot $launchGameRoot -AllowDebugCfg:$AllowDebugCfg }
+    if ($launchGameRoot) {
+        Assert-BZRNoStrayDebugCfg -GameRoot $launchGameRoot -AllowDebugCfg:$AllowDebugCfg
+        Assert-BZRMatchingRendererFiles -GameRoot $launchGameRoot -AllowRendererMismatch:$AllowRendererMismatch
+    }
     # A Steam copy started while Steam is closed makes the game start Steam,
     # and that Steam keeps this shell's OPENSHIM_NEVER_* test switches and
     # hands them to every game the player launches later (2026-12-17: cursor
