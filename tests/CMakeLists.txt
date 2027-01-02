@@ -1111,6 +1111,10 @@ openshim_add_test(pilot_fps_aim_policy_tests STD 17 SOURCES
     pilot_fps_aim_policy_tests.cpp
 )
 
+openshim_add_test(person_velocity_clamp_tests STD 17 SOURCES
+    person_velocity_clamp_tests.cpp
+)
+
 openshim_add_test(powerup_ai_name_tests STD 17 SOURCES
     powerup_ai_name_tests.cpp
 )
