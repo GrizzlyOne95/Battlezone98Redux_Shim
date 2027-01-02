@@ -619,6 +619,8 @@ openshim_add_test(battle_render_pass_opt_tests STD 20 SOURCES
     battle_render_pass_opt_tests.cpp
 )
 
+openshim_add_test(own_death_pieces_policy_tests STD 17 SOURCES own_death_pieces_policy_tests.cpp)
+
 openshim_add_test(chunk_batch_invalidation_tests STD 20 SOURCES
     chunk_batch_invalidation_tests.cpp
 )

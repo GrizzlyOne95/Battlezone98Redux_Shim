@@ -28,7 +28,10 @@
 #include "game_state.h"
 #include "gib_flesh_texture.h"
 #include "hook_engine.h"
+#include "odf_item_hooks.h"
 #include "ogre_entity_liveness.h"
+#include "own_death_pieces_policy.h"
+#include "patcher.h"
 #include "pool_draw_distance_policy.h"
 #include <algorithm>
 #include <chrono>
@@ -39,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -432,6 +436,7 @@ namespace BZROpenShim
             {
                 bool active = false;
                 bool fracture = false; // a non-person one-piece model
+                bool withhold = false; // the unit's own ODF throws the pieces: draw none
                 void* entity = nullptr;
                 void* chunkEffect = nullptr;
                 uint32_t chunkCountBefore = 0;
@@ -689,6 +694,8 @@ namespace BZROpenShim
                 const void* geom;
             };
             std::vector<SuppressedChunk> g_Suppressed;
+            // ODF name -> its death explosion throws authored pieces.
+            std::map<std::string, bool> g_OwnPieces;
             // Game objects whose death already threw stock partial chunks
             // (PartialFragmentObject: wings, body). Their FullFragment cut
             // leaves out the geos those chunks carry, or is skipped when
@@ -965,6 +972,7 @@ namespace BZROpenShim
                 g_Slots.clear();
                 g_ActiveCount = 0;
                 g_Suppressed.clear();
+                g_OwnPieces.clear();
                 g_PartialFragmented.clear();
                 g_Capture.active = false;
                 if (forgotten)
@@ -3910,6 +3918,7 @@ namespace BZROpenShim
         void NotifyFracturePrewarmMissionRunState(bool running)
         {
             g_Prewarm.running = running;
+            g_OwnPieces.clear(); // the next mission can bring other ODFs
             g_Prewarm.firstTick = 0;
             g_Prewarm.lastPeriodicTick = 0;
             g_Prewarm.periodicAborted = false;
@@ -3986,11 +3995,62 @@ namespace BZROpenShim
                 LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] partial fragment noted obj=%p go=%p\n", obj76, gameObject);
         }
 
+        namespace
+        {
+            // Asked once per death, cached per ODF name until the mission ends.
+            bool UnitThrowsOwnPieces(void* obj76)
+            {
+                static const bool s_disabled = EnvFlagEnabled("OPENSHIM_DISABLE_OWN_DEATH_PIECES");
+                void* gameObject = nullptr;
+                char odf[16] = {};
+                if (s_disabled || !TryGetGameObjectFromObj76(obj76, gameObject) || !gameObject ||
+                    !TryGetCraftOdfName(gameObject, odf, sizeof(odf)))
+                {
+                    return false;
+                }
+                const std::string name(odf);
+                const auto known = g_OwnPieces.find(name);
+                if (known != g_OwnPieces.end())
+                    return known->second;
+                const bool own = OwnDeathPieces::UnitThrowsPieces(name, [](const std::string& item, std::string& text) {
+                    return OdfReadItemText((item + ".odf").c_str(), text);
+                });
+                g_OwnPieces.emplace(name, own);
+                if (own)
+                    Log(L"[CHUNKMESH] %hs.odf throws its own death pieces; OpenShim's are left out for it\n", odf);
+                return own;
+            }
+        }
+
         bool SkinnedGibsBeginFullFragment(void* chunkEffect, void* obj76, const float* velocity)
         {
             g_Capture.active = false;
+            g_Capture.withhold = false;
             if (!obj76 || !chunkEffect)
                 return false;
+            if (UnitThrowsOwnPieces(obj76))
+            {
+                // The dead body is hidden as for a cut; only the pieces differ.
+                void* gameObject = nullptr;
+                void* bridge = nullptr;
+                void* entity = nullptr;
+                char className[64] = {};
+                if (GetDeathApi().usable && TryGetGameObjectFromObj76(obj76, gameObject) && gameObject &&
+                    ReadPointerSafe(gameObject, kGameObjectRenderBridgeOffset, bridge))
+                {
+                    ReadPointerSafe(bridge, kRenderBridgeWorldEntityOffset, entity);
+                }
+                g_Capture.fracture =
+                    !gameObject ||
+                    std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) != 0;
+                g_Capture.withhold = true;
+                g_Capture.entity = LooksLikeOgreObject(entity) ? entity : nullptr;
+                g_Capture.chunkEffect = chunkEffect;
+                g_Capture.chunkCountBefore = 0;
+                TryReadChunkEffectCount(reinterpret_cast<const uint8_t*>(chunkEffect), g_Capture.chunkCountBefore);
+                g_Capture.active = true;
+                return true;
+            }
             const bool gibsOn = IsSkinnedGibsEnabled(), fractureOn = IsFractureEnabled();
             if (!gibsOn && !fractureOn)
                 return false;
@@ -4098,8 +4158,8 @@ namespace BZROpenShim
             }
             capture.active = false;
 
-            const size_t spawned = SpawnFromCapture(capture);
-            if (!spawned)
+            const size_t spawned = capture.withhold ? 0 : SpawnFromCapture(capture);
+            if (!spawned && !capture.withhold)
                 return;
 
             // The legacy chunks this call created for the body keep running in
@@ -4140,7 +4200,23 @@ namespace BZROpenShim
                                             const char* const* shedGeoms, size_t shedCount, bool shedIncomplete)
         {
             InitializeConfig();
-            if (!g_Config.perPart || !chunkEffect || !obj76 || !geomName || !geomName[0])
+            if (!chunkEffect || !obj76 || !geomName || !geomName[0])
+                return false;
+            if (UnitThrowsOwnPieces(obj76))
+            {
+                // The unit's ODF brings this part too: draw neither a cut of it
+                // nor the engine's fragment.
+                ChunkEffectActiveEntry own = {};
+                if (TryReadChunkEffectEntry(reinterpret_cast<const uint8_t*>(chunkEffect), createdIndex, own) &&
+                    own.objectBytes && g_Suppressed.size() < kMaxSuppressedChunks)
+                {
+                    const void* geom = nullptr;
+                    TryReadChunkGeomIdentity(own.objectBytes, geom, nullptr, 0);
+                    g_Suppressed.push_back({own.objectBytes, geom});
+                }
+                return true;
+            }
+            if (!g_Config.perPart)
                 return false;
             if (IsNetGameSession())
             {
@@ -4308,10 +4384,12 @@ namespace BZROpenShim
 
         void TickSkinnedGibs(void* chunkEffect, float dt)
         {
+            // Before the gate: units that throw their own pieces fill the list
+            // with gibs and fracture both off. Returns at once when it is empty.
+            PruneSuppressed(chunkEffect);
             if (!IsSkinnedGibsEnabled() && !IsFractureEnabled())
                 return;
             GibProfileScope profile(g_Config.profile, L"tick", g_TickProfileWindow);
-            PruneSuppressed(chunkEffect);
             // Same thread and context as the fracture spawn it prepares for.
             TickFracturePrewarm();
             profile.SetPoolCounts(g_ActiveCount, g_Slots.size());

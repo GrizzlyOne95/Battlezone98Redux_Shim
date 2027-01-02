@@ -242,6 +242,21 @@ kind=<piece|model|part|person> name=... part=... ok=... groupReadyBefore=... ms=
 group). Models first seen after the 8 s pass are picked up by the 3 s scans.
 `OPENSHIM_DISABLE_FRACTURE_PREWARM=1` turns the prewarm off.
 
+## Units that bring their own pieces
+
+Chunk mods (the Workshop item "Explosion Chunks", and campaigns that bundle it)
+point a unit's `[CraftClass] xplDetonate` or `[GameObjectClass] explosionName`
+at a `quakeblast` explosion that throws authored wreck pieces. OpenShim's pieces
+would be a second set on top, so for such a unit it draws none of its own: no
+generated pieces, no fracture cut and no pilot gibs. The engine's fragments still
+run; only their drawing is withheld. The choice is made per ODF at the first
+death (`include/own_death_pieces_policy.h`), logged once as
+`[CHUNKMESH] <odf>.odf throws its own death pieces`, and forgotten when the
+mission ends. Units without such an explosion keep OpenShim's pieces.
+`OPENSHIM_DISABLE_OWN_DEATH_PIECES=1` turns the check off.
+
+Parts torn off just before the final blast are withheld the same way.
+
 ## Validation
 
 Piece frames and recentring (local 1.0.0.46): all 67 CTest checks pass,
