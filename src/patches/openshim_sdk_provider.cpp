@@ -12,6 +12,7 @@
 #include "openshim_sdk_bridge.h"
 #include "winmm_proxy.h"
 #include "bzr_hooks.h"
+#include "contextual_hud.h"
 #include "native_hud_runtime.h"
 #include "geometry_contact_test.h"
 #include "shim_log.h"
@@ -61,6 +62,8 @@ extern "C" BOOL WINAPI OpenShimImpl_GetGeometryContactStats(DWORD handle, DWORD*
 // Native meters use screen-space geometry, independent of the atlas API.
 extern "C" DWORD WINAPI OpenShimImpl_GetNativeHudLayoutCapabilities()
 {
+    if (BZROpenShim::NativeHud::Runtime::Capabilities() == 0)
+        BZROpenShim::ContextualHud::EnsureNativeHudAdapter();
     return BZROpenShim::NativeHud::Runtime::Capabilities();
 }
 extern "C" BOOL WINAPI OpenShimImpl_GetNativeHudMeterRect(LPCSTR name, int* x, int* y, int* w, int* h)
@@ -73,10 +76,14 @@ extern "C" BOOL WINAPI OpenShimImpl_GetNativeHudMeterDefaultRect(LPCSTR name, in
 }
 extern "C" BOOL WINAPI OpenShimImpl_SetNativeHudMeterRect(LPCSTR name, int x, int y, int w, int h)
 {
+    if (BZROpenShim::NativeHud::Runtime::Capabilities() == 0)
+        BZROpenShim::ContextualHud::EnsureNativeHudAdapter();
     return BZROpenShim::NativeHud::Runtime::SetRect(name, x, y, w, h) ? TRUE : FALSE;
 }
 extern "C" BOOL WINAPI OpenShimImpl_SetNativeHudMeterVisible(LPCSTR name, BOOL visible)
 {
+    if (BZROpenShim::NativeHud::Runtime::Capabilities() == 0)
+        BZROpenShim::ContextualHud::EnsureNativeHudAdapter();
     return BZROpenShim::NativeHud::Runtime::SetVisible(name, visible != FALSE) ? TRUE : FALSE;
 }
 extern "C" BOOL WINAPI OpenShimImpl_RestoreNativeHudMeter(LPCSTR name)

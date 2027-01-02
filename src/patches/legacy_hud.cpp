@@ -510,7 +510,9 @@ namespace BZROpenShim
                 float* const spriteZ = reinterpret_cast<float*>(a.spriteZ);
                 const float savedZ = *spriteZ;
 
-                const bool weapons = !Owned(Group::Weapons), hullOn = !Owned(Group::Hull), ammoOn = !Owned(Group::Ammo);
+                const bool weapons = !Owned(Group::Weapons);
+                const bool hullOn = !Owned(Group::Hull) && ContextualHud::NativeHudMeterVisible(Group::Hull);
+                const bool ammoOn = !Owned(Group::Ammo) && ContextualHud::NativeHudMeterVisible(Group::Ammo);
                 if (weapons)
                     ContextualHud::NoteWeaponListRect(f.X(181 - 63), f.Y(93), f.Sx(53), f.Sy(84));
                 if (!weapons && !hullOn && !ammoOn)
@@ -567,23 +569,50 @@ namespace BZROpenShim
                 {
                     GroupScope scope(Group::Hull);
                     const uint32_t hullColor = HudPalette::HullColor(hull, reinterpret_cast<FnColorOf>(a.hullColor)(hull));
-                    DrawText(f, f.X(181 - 35), f.Y(86), hullColor, Localized("Hull", "Hull"), true);
-                    DrawBar(f, kHullBar, f.X(181 - 5), f.Y(76), f.X(181 - 35) - 1, f.Y(19) - 1, hull, hullColor);
+                    int rx = 0, ry = 0, rw = 0, rh = 0;
+                    if (ContextualHud::NativeHudMeterTargetRect(Group::Hull, rx, ry, rw, rh))
+                    {
+                        const int labelGap = f.Y(76) - f.Y(86);
+                        DrawText(f, rx + rw, ry - labelGap, hullColor, Localized("Hull", "Hull"), true);
+                        DrawBar(f, kHullBar, rx, ry, rx + rw - 1, ry + rh - 1, hull, hullColor);
+                    }
+                    else
+                    {
+                        DrawText(f, f.X(181 - 35), f.Y(86), hullColor, Localized("Hull", "Hull"), true);
+                        DrawBar(f, kHullBar, f.X(181 - 5), f.Y(76), f.X(181 - 35) - 1, f.Y(19) - 1, hull, hullColor);
+                    }
                 }
                 if (!ammoOn)
                     return;
 
                 // Ammo: blue title, untinted bar.
                 GroupScope ammoScope(Group::Ammo);
-                DrawText(f, f.X(181 - 42), f.Y(86), blue, Localized("Ammo", "Ammo"));
-                DrawBar(f, kAmmoBar, f.X(181 - 42), f.Y(76), f.X(181 - 55) - 1, f.Y(19) - 1, ammoRatio,
-                        kOpaqueWhite);
+                int ax = 0, ay = 0, aw = 0, ah = 0;
+                const bool ammoCustom = ContextualHud::NativeHudMeterTargetRect(Group::Ammo, ax, ay, aw, ah);
+                if (ammoCustom)
+                {
+                    const int labelGap = f.Y(76) - f.Y(86);
+                    DrawText(f, ax, ay - labelGap, blue, Localized("Ammo", "Ammo"));
+                    DrawBar(f, kAmmoBar, ax, ay, ax + aw - 1, ay + ah - 1, ammoRatio, kOpaqueWhite);
+                }
+                else
+                {
+                    DrawText(f, f.X(181 - 42), f.Y(86), blue, Localized("Ammo", "Ammo"));
+                    DrawBar(f, kAmmoBar, f.X(181 - 42), f.Y(76), f.X(181 - 55) - 1, f.Y(19) - 1, ammoRatio,
+                            kOpaqueWhite);
+                }
 
                 if (s.selectedCost > 0)
                 {
                     char count[16];
                     std::snprintf(count, sizeof(count), "%4ld", static_cast<long>(s.ammo) / s.selectedCost);
-                    DrawText(f, f.X(116), f.Y(86), white, count);
+                    if (ammoCustom)
+                    {
+                        const int labelGap = f.Y(76) - f.Y(86);
+                        DrawText(f, ax + aw + 4, ay - labelGap, white, count);
+                    }
+                    else
+                        DrawText(f, f.X(116), f.Y(86), white, count);
                 }
 
                 // Cost marker: the share of the bar the selected shot uses.
@@ -592,11 +621,20 @@ namespace BZROpenShim
                     const float d = ammoRatio - static_cast<float>(s.selectedCost) / s.maxAmmo;
                     if (d > 0.0f)
                     {
-                        const double y = 19.0 + d * 56.0;
                         const auto fill = reinterpret_cast<FnFill>(a.fill);
-                        for (int k = 0; k < 3; ++k)
-                            fill(f.buffer, f.X(181 - 50 - 2 * k), f.Y(y - k), f.X(181 - 55),
-                                 f.Y(y - k - 1) - 1, white, 0);
+                        if (ammoCustom)
+                        {
+                            const int my = ay + ah - 1 - static_cast<int>(d * static_cast<double>(ah - 1));
+                            const int mw = (std::max)(2, aw / 3);
+                            fill(f.buffer, ax + aw - mw, my, ax + aw - 1, my + 1, white, 0);
+                        }
+                        else
+                        {
+                            const double y = 19.0 + d * 56.0;
+                            for (int k = 0; k < 3; ++k)
+                                fill(f.buffer, f.X(181 - 50 - 2 * k), f.Y(y - k), f.X(181 - 55),
+                                     f.Y(y - k - 1) - 1, white, 0);
+                        }
                     }
                 }
             }
@@ -849,18 +887,12 @@ namespace BZROpenShim
 
             bool InstallStatusSlot()
             {
-                HookEngine::CodePatchLock lock;
-                uint32_t target = 0;
-                SIZE_T read = 0;
-                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(a.statusSlot), &target, 4, &read) ||
-                    read != 4 || target != a.statusRender)
+                if (!ContextualHud::RegisterStatusRenderOverride(StatusRenderHook))
                 {
-                    Log(L"[LEGACYHUD] status render slot is not stock (0x%08X); legacy status display stands down\n",
-                        target);
+                    Log(L"[LEGACYHUD] status render slot unavailable; legacy status display stands down\n");
                     return false;
                 }
-                const uint32_t hook = reinterpret_cast<uint32_t>(StatusRenderHook);
-                return WritePatchBytes(a.statusSlot, reinterpret_cast<const uint8_t*>(&hook), 4);
+                return true;
             }
         }
 

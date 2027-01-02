@@ -5673,6 +5673,12 @@
       "identity": "StatusDisplay renderer, thiscall self; runs weapons, hull/ammo draws and warning sounds. Entry guards meter/weapon-cost sampling semantics, not redirected. Released GOG 2.2.301 SHA256 8D71F56C...3377413, Ghidra semantics and native ReadProcessMemory PID 31232 on 2026-10-19 matched the complete expected window."
     },
     {
+      "name": "StatusDisplayMeterBounds",
+      "address": "0x008EA360",
+      "expected": "38 FF FF FF 9C FF FF FF 02 00 00 00 02 00 00 00 80 FF FF FF AB FF FF FF 00 00 00 00 13 00 00 00 48 00 00 00 A1 00 00 00 4C 00 00 00 11 00 00 00 73 00 00 00 A1 00 00 00",
+      "identity": "StatusDisplay::Render anchor and hull/ammo design-space rect table (14 int32s: anchor x/y/vw/vh, weapon x/y, hull l/t/r/b, ammo l/t/r/b). Read by 0x005DC300 before label and bar draws. Verified against released GOG 2.2.301 image and Ghidra decompile."
+    },
+    {
       "name": "HudFadeHullLabel",
       "address": "0x005DCDF4",
       "expected": "E8 37 FC 0A 00 83 C4 24 8B 55 C0 F3 0F 10 05 04 26 8A 00",
