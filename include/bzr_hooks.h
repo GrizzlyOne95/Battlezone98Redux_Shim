@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "bzr_string.h"
 
 namespace BZROpenShim
@@ -84,6 +85,12 @@ namespace BZROpenShim
         // Whether a background fracture cut is still running after waiting up to
         // waitMs for it.
         bool IsFractureCutRunning(uint32_t waitMs = 0);
+        // Reads the cached piece files on a background thread, so the load on
+        // the main thread does not wait for the virus scanner. False when no
+        // batch was started. Stop is for unload and exit: no batch starts after it.
+        bool StartChunkPieceWarm(const std::vector<std::string>& resources);
+        bool IsChunkPieceWarmRunning();
+        void StopChunkPieceWarm(uint32_t waitMs);
 
         // ShellCasings (shell_casings.cpp): REL32 target for the OrdnanceClass
         // factory calls in Cannon::Simulate and MachineGun::Simulate. The

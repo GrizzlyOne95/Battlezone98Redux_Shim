@@ -3326,6 +3326,9 @@ namespace BZROpenShim
                 // stacks several synchronous createEntity/D3D11 texture loads
                 // into a single frame.
                 std::vector<std::string> pendingPieces;
+                // The queued pieces' files were read on a background thread
+                // already (StartChunkPieceWarm), or that could not be started.
+                bool piecesWarmed = false;
                 // Accumulators for the active time-sliced pass.
                 size_t passSlices = 0;
                 size_t passModels = 0;
@@ -3622,6 +3625,10 @@ namespace BZROpenShim
                 {
                     deferred += g_Prewarm.pendingPieces.size();
                 }
+                else
+                {
+                    g_Prewarm.piecesWarmed = false; // the next model's pieces are a new batch
+                }
 
                 char className[64] = {};
                 char meshName[256] = {};
@@ -3785,6 +3792,15 @@ namespace BZROpenShim
                     g_Prewarm.firstTick = now ? now : 1;
                 if (IsFractureCutRunning())
                     return; // resumes on the part being cut; not counted as a slice
+                if (!g_Prewarm.pendingPieces.empty() && !g_Prewarm.piecesWarmed)
+                {
+                    // False (no thread) loads them directly, as before.
+                    g_Prewarm.piecesWarmed = true;
+                    if (StartChunkPieceWarm(g_Prewarm.pendingPieces))
+                        return;
+                }
+                if (IsChunkPieceWarmRunning())
+                    return; // not counted as a slice
                 const bool periodic = (g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs));
                 if (periodic)
                 {
